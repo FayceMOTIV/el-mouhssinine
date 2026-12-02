@@ -8478,9 +8478,9 @@ exports.onAuthUserDeleted = functions
   });
 
 // ─── MONITOR SILENT BUGS ─────────────────────────────────────────────────────
-// Se declenche toutes les 10 minutes. Verifie errors_log, membres paymentFailed,
-// et membres bloques en en_attente_validation > 30 min.
-// Envoie un WhatsApp si des anomalies sont detectees.
+// Se déclenche toutes les 10 minutes et alerte uniquement sur les incidents
+// techniques. Les refus bancaires restent dans le backoffice et le parcours
+// de rappel de l’adhérent, sans mail au développeur.
 
 // Alerte technique (dev) par EMAIL via Brevo — canal fiable pour les bugs
 // (le WhatsApp sandbox Twilio expire toutes les 24-72h, l'email reste fiable).
@@ -8548,28 +8548,12 @@ exports.monitorSilentBugs = functions
       }
     } catch (err) {
       console.error('monitorSilentBugs errors_log:', err.message);
+      issues.push('⚙️ Lecture des erreurs indisponible');
     }
 
-    // 2. Membres avec paymentFailed: true
-    try {
-      const failedSnap = await db
-        .collection('members')
-        .where('paymentFailed', '==', true)
-        .limit(10)
-        .get();
-
-      if (!failedSnap.empty) {
-        const names = failedSnap.docs
-          .slice(0, 3)
-          .map((d) => `${d.data().prenom ?? ''} ${d.data().nom ?? ''}`.trim())
-          .join(', ');
-        issues.push(
-          `💳 ${failedSnap.size} membre(s) paiement echoue: ${names}${failedSnap.size > 3 ? '...' : ''}`,
-        );
-      }
-    } catch (err) {
-      console.error('monitorSilentBugs paymentFailed:', err.message);
-    }
+    // 2. Les refus de carte ne sont pas des incidents techniques.
+    // Le webhook conserve les notifications métier et le mail doux au troisième
+    // refus ; aucun état d'impayé n'est envoyé au développeur par ce monitoring.
 
     // 3. [DÉSACTIVÉ] Alerte "membre en attente de validation > 30 min".
     // La validation est manuelle (le bureau valide à la main, peut prendre des jours)
@@ -8620,6 +8604,7 @@ exports.monitorSilentBugs = functions
       }
     } catch (err) {
       console.error('monitorSilentBugs dons_no_userId:', err.message);
+      issues.push('⚙️ Contrôle des dons indisponible');
     }
 
     // 5. Membres actifs dont cotisation.dateFin est expirée (drift Stripe/Firestore)
@@ -8643,7 +8628,15 @@ exports.monitorSilentBugs = functions
         // Exclure les membres encore dans leur periode de grace (gracePeriodEnd futur),
         // legitimement "actif" malgre une dateFin passee.
         const reels = expiredActiveSnap.docs.filter((d) => {
-          const g = d.data().gracePeriodEnd;
+          const data = d.data();
+          // Un impayé ou une annulation connue relève du suivi métier,
+          // même si le dossier reste actif pendant sa période de grâce.
+          const toMillis = (value) => value && typeof value.toMillis === 'function'
+            ? value.toMillis() : new Date(value || 0).getTime();
+          const paidAfterFailure = toMillis(data.datePaiement) > toMillis(data.paymentFailedAt);
+          const knownUnpaid = (data.paymentFailed || data.paymentFailedCount > 0) && !paidAfterFailure;
+          if (knownUnpaid || data.subscriptionCancelPending) return false;
+          const g = data.gracePeriodEnd;
           const graceMs = g && g.toMillis ? g.toMillis() : 0;
           return graceMs <= Date.now();
         });
@@ -8659,6 +8652,7 @@ exports.monitorSilentBugs = functions
       }
     } catch (err) {
       console.error('monitorSilentBugs actif_cotisation_expired:', err.message);
+      issues.push('⚙️ Contrôle de cohérence des adhésions indisponible');
     }
 
     // 6. Erreurs Cloud Function récentes dans errors_log non encore alertées
@@ -8691,6 +8685,7 @@ exports.monitorSilentBugs = functions
       }
     } catch (err) {
       console.error('monitorSilentBugs cf_errors_recent:', err.message);
+      issues.push('⚙️ Lecture des erreurs Cloud Functions indisponible');
     }
 
     if (issues.length === 0) {
@@ -9432,8 +9427,8 @@ exports.relancePendingMemberships = functions
 
 
 // ==================== HEALTH CHECK AUTOMATIQUE (niveau pro) ====================
-// Teste chaque jour TOUS les systèmes critiques de bout en bout et envoie un
-// rapport par email. Alerte immédiate si une défaillance, bilan vert le lundi.
+// Teste chaque jour les systèmes critiques et envoie une alerte par email
+// uniquement si une défaillance technique est détectée.
 // Couvre exactement ce qui a déjà cassé un jour : Brevo, Stripe, paramètres
 // reçus fiscaux, Twilio, admins, index Firestore, backoffice en ligne, AASA.
 exports.healthCheck = functions
@@ -9534,7 +9529,6 @@ exports.healthCheck = functions
     const failed = checks.filter((c) => !c.ok);
     const allOk = failed.length === 0;
     const date = new Date().toLocaleString('fr-FR', { timeZone: 'Europe/Paris', dateStyle: 'full', timeStyle: 'short' });
-    const isMonday = new Date().toLocaleDateString('fr-FR', { timeZone: 'Europe/Paris', weekday: 'long' }).toLowerCase().startsWith('lun');
 
     // Sauvegarde du dernier résultat (visible côté backoffice si besoin)
     try {
@@ -9548,8 +9542,8 @@ exports.healthCheck = functions
 
     console.log(`healthCheck: ${allOk ? 'TOUT OK' : failed.length + ' ÉCHEC(S)'}`);
 
-    // Email : si défaillance (tous les jours) OU bilan vert (lundi)
-    if (!allOk || isMonday) {
+    // Les contrôles sains restent enregistrés sans mail, y compris le lundi.
+    if (!allOk) {
       const rows = checks.map((c) =>
         `<tr><td style="padding:8px 10px;border-bottom:1px solid #eee;font-size:14px;">${c.ok ? '✅' : '🔴'} ${c.name}</td>` +
         `<td style="padding:8px 10px;border-bottom:1px solid #eee;font-size:13px;color:#666;">${c.detail}</td></tr>`).join('');
