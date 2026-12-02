@@ -39,3 +39,28 @@ redéployé avec ce correctif. Conserver les sources/configurations privées ava
 modification pour revenir aux deux handlers antérieurs, sans changer les
 factures ni rejouer de paiement. Vérifier la source et la configuration après
 livraison et observer une prochaine exécution planifiée.
+
+Livraison vérifiée le 2 décembre à 11 h 33 Europe/Paris :
+`monitorSilentBugs` version 17 et `healthCheck` version 11, tous deux ACTIVE sous
+Node 22. Google a refusé la première soumission sous Node 20 avec
+`DEPLOYS_NOT_ALLOWED` : cette migration des deux runtimes est nécessaire au
+redéploiement. La source téléchargée après livraison correspond aux cinq
+fichiers du paquet ; paramètres, références de secrets, triggers, compte de
+service, mémoire et délais sont inchangés. `stripeWebhook` reste en version 117.
+Le commit de code livré est `745356e6af1173a4674b92401b55cf2079dfaf54`.
+La tâche quotidienne existante conserve son rythme à 09 h Europe/Paris, avec
+un périmètre recentré sur les incidents techniques ; les états métier attendus
+ne constituent plus le résultat de cette mission.
+
+Un retour arrière doit conserver Node 22 (Node 20 n'est plus redéployable) et
+remplacer seulement les deux handlers par leur version sauvegardée. Les
+archives et configurations privées permettent cette reconstruction ; ne pas
+restaurer un ancien paquet avec des secrets embarqués.
+
+Observation du passage naturel du monitoring à 11 h 37 Europe/Paris :
+`monitorSilentBugs: OK — aucune anomalie` à 11:37:17, exécution terminée `ok`,
+zéro erreur et zéro log d'envoi d'alerte. L'état anti-spam reste celui du dernier
+mail de 08 h 27, inchangé malgré les impayés connus. La recherche Gmail après
+livraison ne retrouve aucun nouveau mail de monitoring. Le prochain passage
+quotidien de `healthCheck` sous Node 22 reste à observer ; le silence du lundi
+et la conservation des alertes de panne sont vérifiés par les tests du handler.
