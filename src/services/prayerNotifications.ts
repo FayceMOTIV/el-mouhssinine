@@ -8,6 +8,8 @@ import notifee, {
   TimestampTrigger,
   AndroidImportance,
   AuthorizationStatus,
+  Notification,
+  Trigger,
 } from '@notifee/react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { PrayerTimings, getParisDate } from './prayerApi';
@@ -232,23 +234,82 @@ export const cancelAllPrayerNotifications = async (): Promise<void> => {
   }
 };
 
+// ==================== HORAIRES DES NOTIFICATIONS PROGRAMMÉES ====================
+// Sur Android, Notifee enregistre chaque notification programmée avec
+// Parcel.marshall, un format qu'Android ne garantit pas d'une version à l'autre.
+// Après une mise à jour du système (vu sur Android 16, Crashlytics d742875e…),
+// notifee.getTriggerNotifications() lève BadParcelableException dans un thread
+// natif : l'app est tuée à chaque ouverture, aucun try/catch JS ne l'attrape.
+// On ne relit donc JAMAIS le contenu de ces notifications : on garde nous-mêmes
+// leur horaire, et on ne demande à Notifee que leurs identifiants.
+
+const TRIGGER_TIMESTAMPS_KEY = '@prayer_trigger_timestamps';
+
+let triggerTimestamps: Record<string, number> | null = null;
+let persistChain: Promise<void> = Promise.resolve();
+
+const loadTriggerTimestamps = async (): Promise<Record<string, number>> => {
+  if (triggerTimestamps) return triggerTimestamps;
+  let loaded: Record<string, number> = {};
+  try {
+    const stored = await AsyncStorage.getItem(TRIGGER_TIMESTAMPS_KEY);
+    if (stored) loaded = JSON.parse(stored);
+  } catch (error) {
+    logger.warn('[PrayerNotif] Horaires programmés illisibles:', error);
+  }
+  // Un autre appel a pu remplir le cache pendant la lecture : il fait foi.
+  triggerTimestamps ??= loaded;
+  return triggerTimestamps;
+};
+
+const persistTriggerTimestamps = (): Promise<void> => {
+  persistChain = persistChain.then(async () => {
+    try {
+      await AsyncStorage.setItem(
+        TRIGGER_TIMESTAMPS_KEY,
+        JSON.stringify(triggerTimestamps ?? {}),
+      );
+    } catch (error) {
+      logger.warn('[PrayerNotif] Sauvegarde des horaires impossible:', error);
+    }
+  });
+  return persistChain;
+};
+
+/** Programme une notification et retient son horaire. */
+const createTrackedTrigger = async (
+  notification: Notification,
+  trigger: Trigger,
+): Promise<string> => {
+  const id = await notifee.createTriggerNotification(notification, trigger);
+  if (trigger.type === TriggerType.TIMESTAMP) {
+    const stamps = await loadTriggerTimestamps();
+    stamps[id] = trigger.timestamp;
+    await persistTriggerTimestamps();
+  }
+  return id;
+};
+
 /**
  * Récupérer les notifications schedulées avec leurs timestamps
  * Retourne un Map: notificationId -> timestamp
+ * (identifiants lus chez Notifee, horaires lus dans notre propre stockage)
  */
 const getScheduledNotificationsMap = async (): Promise<Map<string, number>> => {
   const map = new Map<string, number>();
   try {
-    const notifications = await notifee.getTriggerNotifications();
-    for (const notif of notifications) {
-      if (
-        notif.notification.id &&
-        notif.trigger.type === TriggerType.TIMESTAMP
-      ) {
-        const trigger = notif.trigger as TimestampTrigger;
-        map.set(notif.notification.id, trigger.timestamp);
+    const ids = new Set(await notifee.getTriggerNotificationIds());
+    const stamps = await loadTriggerTimestamps();
+    let pruned = false;
+    for (const id of Object.keys(stamps)) {
+      if (ids.has(id)) {
+        map.set(id, stamps[id]);
+      } else {
+        delete stamps[id];
+        pruned = true;
       }
     }
+    if (pruned) await persistTriggerTimestamps();
   } catch (error) {
     logger.error('[PrayerNotif] Erreur récupération map:', error);
   }
@@ -421,7 +482,7 @@ export const schedulePrayerNotifications = async (
                 ? `Le sermon commence à ${jumuaSermonTimeStr.replace(':', 'h')}`
                 : `${prayerName} dans ${settings.minutesBefore} mn`;
 
-              await notifee.createTriggerNotification(
+              await createTrackedTrigger(
                 {
                   id: reminderId,
                   title: notifTitle,
@@ -490,7 +551,7 @@ export const schedulePrayerNotifications = async (
               ? 'Sermon en cours - Prière collective ~14h'
               : `Prière ${prayerName} maintenant`;
 
-            await notifee.createTriggerNotification(
+            await createTrackedTrigger(
               {
                 id: nowId,
                 title: nowTitle,
@@ -549,7 +610,7 @@ export const schedulePrayerNotifications = async (
           timestamp: appReminderTimestamp,
         };
 
-        await notifee.createTriggerNotification(
+        await createTrackedTrigger(
           {
             id: appReminderId,
             title: '🕌 El Mohsinine',
@@ -1086,7 +1147,7 @@ export const scheduleBoostNotifications = async (
             timestamp: boostTimestamp,
           };
 
-          await notifee.createTriggerNotification(
+          await createTrackedTrigger(
             {
               id: boostId,
               title,
@@ -1285,7 +1346,7 @@ export const scheduleQuranReminders = async (
         timestamp: notifDate.getTime(),
       };
 
-      await notifee.createTriggerNotification(
+      await createTrackedTrigger(
         {
           id: `quran_reminder_day${i}`,
           title: translations.title,
@@ -1688,7 +1749,7 @@ export const scheduleRamadanNotifications = async (
               timestamp: suhoorDate.getTime(),
             };
 
-            await notifee.createTriggerNotification(
+            await createTrackedTrigger(
               {
                 id: suhoorId,
                 title: translations.suhoorTitle,
@@ -1744,7 +1805,7 @@ export const scheduleRamadanNotifications = async (
                     settings.iftar.minutesBefore.toString(),
                   );
 
-            await notifee.createTriggerNotification(
+            await createTrackedTrigger(
               {
                 id: iftarId,
                 title: translations.iftarTitle,
@@ -1787,7 +1848,7 @@ export const scheduleRamadanNotifications = async (
             timestamp: reminderDate.getTime(),
           };
 
-          await notifee.createTriggerNotification(
+          await createTrackedTrigger(
             {
               id: tarawihId,
               title: translations.tarawihTitle,
