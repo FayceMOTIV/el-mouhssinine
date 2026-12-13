@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { Alert, AppState, Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import type { PlaybackErrorEvent, PlaybackState } from 'react-native-track-player';
 
 let TrackPlayer: any = null;
 let State: any = {};
@@ -121,6 +122,10 @@ export const useQuranPlayer = ({
     let mounted = true;
     let ready = false;
     let retry: ReturnType<typeof setTimeout> | undefined;
+    const cancelRetry = () => {
+      if (retry !== undefined) clearTimeout(retry);
+      retry = undefined;
+    };
     const canStart = () =>
       Platform.OS !== 'android' || AppState.currentState === 'active';
     const init = async (allowRetry = true) => {
@@ -129,11 +134,13 @@ export const useQuranPlayer = ({
         const initialized = await setupPlayer();
         if (!mounted || ready) return;
         if (initialized) {
+          cancelRetry();
           ready = true;
           setIsPlayerReady(true);
         } else if (allowRetry && canStart()) {
-          clearTimeout(retry);
+          cancelRetry();
           retry = setTimeout(() => {
+            retry = undefined;
             if (canStart()) void init(false);
           }, 1000);
         }
@@ -144,14 +151,14 @@ export const useQuranPlayer = ({
     // Au retour, réactiver le bouton sans déclencher de lecture automatique.
     const subscription = Platform.OS === 'android'
       ? AppState.addEventListener('change', state => {
-          clearTimeout(retry);
+          cancelRetry();
           if (state === 'active') void init();
         })
       : undefined;
     void init();
     return () => {
       mounted = false;
-      clearTimeout(retry);
+      cancelRetry();
       subscription?.remove();
     };
   }, []);
@@ -177,7 +184,7 @@ export const useQuranPlayer = ({
       );
       // Fallback : PlaybackState.Ended — certaines versions Android l'utilisent
       subs.push(
-        TrackPlayer.addEventListener(Event.PlaybackState, async event => {
+        TrackPlayer.addEventListener(Event.PlaybackState, async (event: PlaybackState) => {
           if (!isMountedRef.current) return;
           if (event.state === State.Ended && !isLoadingTrackRef.current) {
             const gen = trackGenRef.current;
@@ -188,7 +195,7 @@ export const useQuranPlayer = ({
       );
       // Listener d'erreur : log + déblocage
       subs.push(
-        TrackPlayer.addEventListener(Event.PlaybackError, error => {
+        TrackPlayer.addEventListener(Event.PlaybackError, (error: PlaybackErrorEvent) => {
           console.error('[QuranPlayer] PlaybackError:', error);
           forceUnlockLoading();
           if (isMountedRef.current) setIsPlaying(false);
