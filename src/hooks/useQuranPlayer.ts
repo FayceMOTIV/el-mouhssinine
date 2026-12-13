@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { Alert } from 'react-native';
+import { Alert, AppState, Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 let TrackPlayer: any = null;
@@ -119,37 +119,40 @@ export const useQuranPlayer = ({
   // === Init player ===
   useEffect(() => {
     let mounted = true;
-    const init = async () => {
+    let ready = false;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    const canStart = () =>
+      Platform.OS !== 'android' || AppState.currentState === 'active';
+    const init = async (allowRetry = true) => {
+      if (!mounted || ready) return;
       try {
-        console.log('[QuranPlayer] Initialisation...');
-        const ready = await setupPlayer();
-        if (mounted) {
-          if (ready) {
-            setIsPlayerReady(true);
-            console.log('[QuranPlayer] Player prêt');
-          } else {
-            console.warn('[QuranPlayer] Player non initialisé, retry...');
-            await delay(1000);
-            const ready2 = await setupPlayer();
-            if (mounted) {
-              setIsPlayerReady(ready2);
-              console.log(
-                '[QuranPlayer] Player prêt (2ème tentative):',
-                ready2,
-              );
-            }
-          }
+        const initialized = await setupPlayer();
+        if (!mounted || ready) return;
+        if (initialized) {
+          ready = true;
+          setIsPlayerReady(true);
+        } else if (allowRetry && canStart()) {
+          clearTimeout(retry);
+          retry = setTimeout(() => {
+            if (canStart()) void init(false);
+          }, 1000);
         }
       } catch (error) {
         console.error('[QuranPlayer] Erreur init inattendue:', error);
-        if (mounted) {
-          setIsPlayerReady(false);
-        }
       }
     };
-    init();
+    // Au retour, réactiver le bouton sans déclencher de lecture automatique.
+    const subscription = Platform.OS === 'android'
+      ? AppState.addEventListener('change', state => {
+          clearTimeout(retry);
+          if (state === 'active') void init();
+        })
+      : undefined;
+    void init();
     return () => {
       mounted = false;
+      clearTimeout(retry);
+      subscription?.remove();
     };
   }, []);
 
@@ -422,7 +425,11 @@ export const useQuranPlayer = ({
 
     try {
       // S'assurer que le player est initialisé AVANT toute opération
-      await setupPlayer();
+      if (!(await setupPlayer())) {
+        forceUnlockLoading();
+        if (isMountedRef.current) setIsPlaying(false);
+        return false;
+      }
       // Si le player n'était pas marqué prêt (init effect a échoué), le marquer maintenant
       if (!isPlayerReady && isMountedRef.current) {
         setIsPlayerReady(true);
@@ -560,7 +567,7 @@ export const useQuranPlayer = ({
 
     try {
       // S'assurer que le player est initialisé avant toute opération
-      await setupPlayer();
+      if (!(await setupPlayer())) return;
 
       const state = await TrackPlayer.getPlaybackState();
       if (state.state === State.Paused) {

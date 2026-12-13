@@ -1,8 +1,44 @@
 diff --git a/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/module/MusicModule.kt b/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/module/MusicModule.kt
-index b2409a0..80f93df 100644
+index b2409a0..f570999 100644
 --- a/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/module/MusicModule.kt
 +++ b/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/module/MusicModule.kt
-@@ -251,7 +251,8 @@ class MusicModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
+@@ -229,16 +229,27 @@ class MusicModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
+         playerOptions = bundledData
+
+
+-        LocalBroadcastManager.getInstance(context).registerReceiver(
+-            MusicEvents(context),
+-            IntentFilter(EVENT_INTENT)
+-        )
++        val receiver = MusicEvents(context)
++        val broadcasts = LocalBroadcastManager.getInstance(context)
++        broadcasts.registerReceiver(receiver, IntentFilter(EVENT_INTENT))
+
+         Intent(context, MusicService::class.java).also { intent ->
+-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+-                context.startForegroundService(intent)
+-            } else {
+-                context.startService(intent)
++            try {
++                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
++                    context.startForegroundService(intent)
++                } else {
++                    context.startService(intent)
++                }
++            } catch (error: IllegalStateException) {
++                // The activity can pause after AppForegroundTracker was checked.
++                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
++                    error !is android.app.ForegroundServiceStartNotAllowedException
++                ) throw error
++                broadcasts.unregisterReceiver(receiver)
++                playerSetUpPromise = null
++                playerOptions = null
++                promise.reject("android_cannot_setup_player_in_background", error)
++                return
+             }
+             context.bindService(intent, this, Context.BIND_AUTO_CREATE)
+         }
+@@ -251,7 +262,8 @@ class MusicModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
      }
  
      @ReactMethod
@@ -12,7 +48,7 @@ index b2409a0..80f93df 100644
          if (verifyServiceBoundOrReject(callback)) return@launch
  
          val options = Arguments.toBundle(data)
-@@ -262,9 +263,11 @@ class MusicModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
+@@ -262,9 +274,11 @@ class MusicModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
  
          callback.resolve(null)
      }
@@ -25,7 +61,7 @@ index b2409a0..80f93df 100644
          if (verifyServiceBoundOrReject(callback)) return@launch
  
          try {
-@@ -283,9 +286,11 @@ class MusicModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
+@@ -283,9 +297,11 @@ class MusicModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
              rejectWithException(callback, exception)
          }
      }
@@ -38,7 +74,7 @@ index b2409a0..80f93df 100644
          if (verifyServiceBoundOrReject(callback)) return@launch
          if (data == null) {
              callback.resolve(null)
-@@ -299,16 +304,20 @@ class MusicModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
+@@ -299,16 +315,20 @@ class MusicModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
              callback.reject("invalid_track_object", "Track was not a dictionary type")
          }
      }
@@ -61,7 +97,7 @@ index b2409a0..80f93df 100644
          if (verifyServiceBoundOrReject(callback)) return@launch
          val inputIndexes = Arguments.toList(data)
          if (inputIndexes != null) {
-@@ -329,9 +338,10 @@ class MusicModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
+@@ -329,9 +349,10 @@ class MusicModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
          }
          callback.resolve(null)
      }
@@ -73,7 +109,7 @@ index b2409a0..80f93df 100644
          scope.launch {
              if (verifyServiceBoundOrReject(callback)) return@launch
  
-@@ -346,9 +356,11 @@ class MusicModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
+@@ -346,9 +367,11 @@ class MusicModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                  callback.resolve(null)
              }
          }
@@ -86,7 +122,7 @@ index b2409a0..80f93df 100644
          if (verifyServiceBoundOrReject(callback)) return@launch
  
          if (musicService.tracks.isEmpty())
-@@ -362,9 +374,11 @@ class MusicModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
+@@ -362,9 +385,11 @@ class MusicModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
  
          callback.resolve(null)
      }
@@ -99,7 +135,7 @@ index b2409a0..80f93df 100644
          if (verifyServiceBoundOrReject(callback)) return@launch
  
          if (musicService.tracks.isEmpty())
-@@ -373,17 +387,21 @@ class MusicModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
+@@ -373,17 +398,21 @@ class MusicModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
          musicService.clearNotificationMetadata()
          callback.resolve(null)
      }
@@ -123,7 +159,7 @@ index b2409a0..80f93df 100644
          if (verifyServiceBoundOrReject(callback)) return@launch
  
          musicService.skip(index)
-@@ -394,9 +412,11 @@ class MusicModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
+@@ -394,9 +423,11 @@ class MusicModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
  
          callback.resolve(null)
      }
@@ -136,7 +172,7 @@ index b2409a0..80f93df 100644
          if (verifyServiceBoundOrReject(callback)) return@launch
  
          musicService.skipToNext()
-@@ -407,9 +427,11 @@ class MusicModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
+@@ -407,9 +438,11 @@ class MusicModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
  
          callback.resolve(null)
      }
@@ -149,7 +185,7 @@ index b2409a0..80f93df 100644
          if (verifyServiceBoundOrReject(callback)) return@launch
  
          musicService.skipToPrevious()
-@@ -420,9 +442,11 @@ class MusicModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
+@@ -420,9 +453,11 @@ class MusicModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
  
          callback.resolve(null)
      }
@@ -162,7 +198,7 @@ index b2409a0..80f93df 100644
          if (verifyServiceBoundOrReject(callback)) return@launch
  
          musicService.stop()
-@@ -431,135 +455,170 @@ class MusicModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
+@@ -431,135 +466,170 @@ class MusicModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
  
          callback.resolve(null)
      }
@@ -351,7 +387,7 @@ index b2409a0..80f93df 100644
          if (verifyServiceBoundOrReject(callback)) return@launch
  
          try {
-@@ -570,49 +629,62 @@ class MusicModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
+@@ -570,49 +640,62 @@ class MusicModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
              rejectWithException(callback, exception)
          }
      }
@@ -423,7 +459,7 @@ index b2409a0..80f93df 100644
          if (verifyServiceBoundOrReject(callback)) return@launch
          var bundle = Bundle()
          bundle.putDouble("duration", musicService.getDurationInSeconds());
-@@ -620,10 +692,13 @@ class MusicModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
+@@ -620,10 +703,13 @@ class MusicModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
          bundle.putDouble("buffered", musicService.getBufferedPositionInSeconds());
          callback.resolve(Arguments.fromBundle(bundle))
      }
@@ -439,10 +475,41 @@ index b2409a0..80f93df 100644
 +    }
  }
 diff --git a/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/service/MusicService.kt b/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/service/MusicService.kt
-index afa6b0f..e9a6e08 100644
+index afa6b0f..e779989 100644
 --- a/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/service/MusicService.kt
 +++ b/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/service/MusicService.kt
-@@ -741,7 +741,14 @@ class MusicService : HeadlessJsTaskService() {
+@@ -94,9 +94,28 @@ class MusicService : HeadlessJsTaskService() {
+     private var compactCapabilities: List<Capability> = emptyList()
+
+     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
++        // A sticky restart after process death has no playback request or queue.
++        // Never bootstrap a headless task or a foreground notification for it.
++        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && intent == null) {
++            stopSelfResult(startId)
++            return START_NOT_STICKY
++        }
+         startTask(getTaskConfig(intent))
+-        startAndStopEmptyNotificationToAvoidANR()
+-        return START_STICKY
++        try {
++            startAndStopEmptyNotificationToAvoidANR()
++        } catch (error: IllegalStateException) {
++            // Android 12+ can revoke the exemption between launch and promotion.
++            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
++                error !is ForegroundServiceStartNotAllowedException
++            ) throw error
++            Timber.w(error, "Temporary foreground notification denied")
++            // Do not restart this denied request or stop a more recent one.
++            stopSelfResult(startId)
++            return START_NOT_STICKY
++        }
++        // Normal background playback stays bound. Android 12+ must wait for
++        // the next explicit launch instead of recreating an empty service.
++        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) START_NOT_STICKY else START_STICKY
+     }
+
+     /**
+@@ -741,7 +760,14 @@ class MusicService : HeadlessJsTaskService() {
  
      @MainThread
      private fun emit(event: String, data: Bundle? = null) {
@@ -458,7 +525,7 @@ index afa6b0f..e9a6e08 100644
              ?.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
              ?.emit(event, data?.let { Arguments.fromBundle(it) })
      }
-@@ -751,7 +758,12 @@ class MusicService : HeadlessJsTaskService() {
+@@ -751,7 +777,12 @@ class MusicService : HeadlessJsTaskService() {
          val payload = Arguments.createArray()
          data.forEach { payload.pushMap(Arguments.fromBundle(it)) }
  

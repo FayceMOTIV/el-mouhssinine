@@ -1,3 +1,4 @@
+import { AppState, Platform } from 'react-native';
 import { logger } from '../utils';
 
 let TrackPlayer: any = null;
@@ -21,15 +22,10 @@ export const setupPlayer = async (): Promise<boolean> => {
   if (!TrackPlayer) return false;
   if (isSetup) return true;
 
-  // Si une configuration est en cours, attendre qu'elle se termine
+  // Partager aussi l'échec. Seul un nouvel appel doit pouvoir réessayer.
   if (setupPromise) {
-    try {
-      await setupPromise;
-    } catch {
-      // La tentative précédente a échoué, on va réessayer
-      setupPromise = null;
-    }
-    if (isSetup) return true;
+    await setupPromise;
+    return isSetup;
   }
 
   setupPromise = (async () => {
@@ -42,6 +38,12 @@ export const setupPlayer = async (): Promise<boolean> => {
         return;
       } catch {
         // Le player n'est pas encore initialisé, continuer
+      }
+
+      // Le contrôle asynchrone ci-dessus peut se terminer après verrouillage.
+      // Seul le démarrage à froid exige que l'app Android soit visible.
+      if (Platform.OS === 'android' && AppState.currentState !== 'active') {
+        return;
       }
 
       await TrackPlayer.setupPlayer({
@@ -79,7 +81,10 @@ export const setupPlayer = async (): Promise<boolean> => {
       isSetup = true;
       logger.log('[AudioPlayer] Player configuré avec succès');
     } catch (error) {
-      const err = error as Error;
+      const err = error as Error & { code?: string };
+      if (err?.code === 'android_cannot_setup_player_in_background') {
+        return;
+      }
       // Erreur "player already initialized" = OK
       if (err?.message?.includes('already been initialized')) {
         isSetup = true;
@@ -110,7 +115,7 @@ export const playAudio = async (
 ) => {
   if (!TrackPlayer) return;
   try {
-    await setupPlayer();
+    if (!(await setupPlayer())) return;
 
     // Reset et ajouter la nouvelle piste
     await TrackPlayer.reset();
