@@ -19,6 +19,12 @@
     }
   },
   "submit": {
+    "play-internal": {
+      "android": {
+        "track": "internal",
+        "releaseStatus": "completed"
+      }
+    },
     "production": {
       "ios": {
         "ascAppId": "6757600924"
