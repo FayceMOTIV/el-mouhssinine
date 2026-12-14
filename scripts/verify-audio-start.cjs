@@ -10,7 +10,7 @@ const vm = require('node:vm');
 const source = path => readFileSync(resolve(path), 'utf8');
 const flush = () => new Promise(resolve => setImmediate(resolve));
 
-async function fixture(os = 'android', state = 'active') {
+async function fixture(os = 'android', state = 'active', verseCount = 1) {
   const calls = [];
   const listeners = new Set();
   const timers = new Map();
@@ -88,7 +88,8 @@ async function fixture(os = 'android', state = 'active') {
   function render() {
     cursor = 0;
     effects.length = 0;
-    return useQuranPlayer({verses: [{number: 1, numberInSurah: 1}], surahNumber: 1, reciterCode: 'test'});
+    const verses = Array.from({length: verseCount}, (_, i) => ({number: i + 1, numberInSurah: i + 1}));
+    return useQuranPlayer({verses, surahNumber: 1, reciterCode: 'test'});
   }
   return {
     audio, app, calls, player, listeners, timers, render,
@@ -266,4 +267,28 @@ test('la file native ne saute pas de piste en double sous Android, iOS reste inc
       assert.equal(registered.includes(key), os === 'ios');
     }
   }
+});
+
+test('Android en pause : remplacer la piste, attendre la reprise et ne pas lire l’ancien verset', async () => {
+  const f = await fixture('android', 'active', 3);
+  const api = await f.mount();
+  const ids = [];
+  f.player.getPlayWhenReady = async () => false;
+  f.player.setRate = async () => {};
+  f.player.pause = async () => f.calls.push('pause');
+  f.player.add = async track => ids.push(track.id.split('-')[1]);
+  await api.playVerseAtIndex(0);
+  await api.pause();
+  await f.change('background');
+  await api.nextVerse();
+  assert.deepEqual(ids, ['1', '2']);
+  assert.equal(f.render().currentVerseIndex, 1);
+  assert.equal(f.render().isPlaying, false);
+  assert.equal(f.calls.filter(x => x === 'play').length, 1);
+  await api.play();
+  assert.equal(f.calls.filter(x => x === 'play').length, 2);
+  assert.deepEqual(ids, ['1', '2']);
+  await api.previousVerse();
+  assert.deepEqual(ids, ['1', '2', '1']);
+  assert.equal(f.calls.filter(x => x === 'setup').length, 1);
 });

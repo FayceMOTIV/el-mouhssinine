@@ -381,7 +381,7 @@ export const useQuranPlayer = ({
   };
 
   // === Charger et jouer un verset ===
-  const loadAndPlayVerse = async (index: number): Promise<boolean> => {
+  const loadAndPlayVerse = async (index: number, stayPaused = false): Promise<boolean> => {
     // Si déjà en chargement, forcer le déblocage si ça fait trop longtemps
     // (le timeout se charge du cas normal, ici on protège le cas immédiat)
     if (isLoadingTrackRef.current) {
@@ -452,7 +452,8 @@ export const useQuranPlayer = ({
         setIsPlayerReady(true);
       }
 
-      // Arrêter tout d'abord
+      // Une navigation en pause ne doit jamais provoquer un démarrage audible.
+      if (stayPaused) await TrackPlayer.pause();
       await TrackPlayer.reset();
 
       // Attendre que reset se propage
@@ -473,6 +474,17 @@ export const useQuranPlayer = ({
 
       // Configurer la vitesse
       await TrackPlayer.setRate(playbackSpeedRef.current);
+
+      // La reprise (bouton du lecteur ou commande Android) utilisera la nouvelle piste.
+      if (stayPaused) {
+        forceUnlockLoading();
+        if (isMountedRef.current) {
+          setCurrentVerseIndex(index);
+          setIsPlaying(false);
+          onVerseChangeRef.current?.(index);
+        }
+        return true;
+      }
 
       // Attendre que la piste soit chargée
       await delay(50);
@@ -626,31 +638,30 @@ export const useQuranPlayer = ({
     onVerseChangeRef.current?.(index);
   }, []);
 
-  const nextVerse = useCallback(async () => {
-    const idx = currentVerseIndexRef.current;
-    if (idx < versesRef.current.length - 1) {
-      const nextIdx = idx + 1;
-      if (isPlayingRef.current) {
-        await loadAndPlayVerse(nextIdx);
-      } else {
-        setCurrentVerseIndex(nextIdx);
-        onVerseChangeRef.current?.(nextIdx);
-      }
-    }
-  }, []);
+  const moveVerse = useCallback(async (delta: -1 | 1) => {
+    const index = currentVerseIndexRef.current + delta;
+    if (index < 0 || index >= versesRef.current.length || isLoadingTrackRef.current) return;
 
-  const previousVerse = useCallback(async () => {
-    const idx = currentVerseIndexRef.current;
-    if (idx > 0) {
-      const prevIdx = idx - 1;
-      if (isPlayingRef.current) {
-        await loadAndPlayVerse(prevIdx);
-      } else {
-        setCurrentVerseIndex(prevIdx);
-        onVerseChangeRef.current?.(prevIdx);
+    if (Platform.OS === 'android') {
+      // La commande peut venir du système avant le prochain rafraîchissement de l'interface.
+      const generation = trackGenRef.current;
+      let playing = isPlayingRef.current;
+      try {
+        playing = await TrackPlayer.getPlayWhenReady();
+      } catch {
+        // Si Android n'a pas encore créé le lecteur, garder l'état de l'écran.
       }
+      if (!isMountedRef.current || generation !== trackGenRef.current) return;
+      await loadAndPlayVerse(index, !playing);
+    } else if (isPlayingRef.current) {
+      await loadAndPlayVerse(index);
+    } else {
+      setCurrentVerseIndex(index);
+      onVerseChangeRef.current?.(index);
     }
   }, []);
+  const nextVerse = useCallback(() => moveVerse(1), [moveVerse]);
+  const previousVerse = useCallback(() => moveVerse(-1), [moveVerse]);
 
   const stop = useCallback(async () => {
     // Incrémenter la génération pour invalider tout événement en cours
