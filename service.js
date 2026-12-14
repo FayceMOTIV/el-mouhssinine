@@ -6,8 +6,11 @@ module.exports = async function () {
   TrackPlayer.addEventListener(Event.RemotePause, () => TrackPlayer.pause());
   TrackPlayer.addEventListener(Event.RemoteStop, () => TrackPlayer.stop());
   TrackPlayer.addEventListener(Event.RemoteSeek, (event) => TrackPlayer.seekTo(event.position));
-  TrackPlayer.addEventListener(Event.RemoteNext, () => TrackPlayer.skipToNext());
-  TrackPlayer.addEventListener(Event.RemotePrevious, () => TrackPlayer.skipToPrevious());
+  // On Android useQuranPlayer owns verse navigation across single-track queues.
+  if (require('react-native').Platform.OS !== 'android') {
+    TrackPlayer.addEventListener(Event.RemoteNext, () => TrackPlayer.skipToNext());
+    TrackPlayer.addEventListener(Event.RemotePrevious, () => TrackPlayer.skipToPrevious());
+  }
 
   TrackPlayer.addEventListener(Event.PlaybackQueueEnded, () => {
     console.log('[TrackPlayer] Playback ended');

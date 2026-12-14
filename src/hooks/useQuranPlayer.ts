@@ -171,6 +171,14 @@ export const useQuranPlayer = ({
 
     const subs: { remove: () => void }[] = [];
     try {
+      // Sur Android, la file native ne contient que le verset en cours.
+      // Les commandes de l'écran verrouillé doivent donc parcourir la sourate.
+      if (Platform.OS === 'android') {
+        subs.push(
+          TrackPlayer.addEventListener(Event.RemoteNext, () => nextVerse()),
+          TrackPlayer.addEventListener(Event.RemotePrevious, () => previousVerse()),
+        );
+      }
       // Primaire : PlaybackQueueEnded — fiable sur iOS & Android
       subs.push(
         TrackPlayer.addEventListener(Event.PlaybackQueueEnded, async () => {
@@ -398,6 +406,8 @@ export const useQuranPlayer = ({
     // Incrémenter la génération AVANT toute opération async.
     // Les événements capturés avant cet instant seront détectés comme obsolètes.
     trackGenRef.current++;
+    // Un retour manuel sur le verset précédent crée une nouvelle piste.
+    lastHandledEndForVerseRef.current = -1;
 
     // Marquer qu'on charge - synchrone AVANT toute opération async
     isLoadingTrackRef.current = true;

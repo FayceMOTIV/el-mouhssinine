@@ -509,33 +509,21 @@ index afa6b0f..e779989 100644
      }
 
      /**
-@@ -741,7 +760,14 @@ class MusicService : HeadlessJsTaskService() {
+@@ -741,7 +760,7 @@ class MusicService : HeadlessJsTaskService() {
  
      @MainThread
      private fun emit(event: String, data: Bundle? = null) {
 -        reactNativeHost.reactInstanceManager.currentReactContext
-+        val context = try {
-+            reactNativeHost.reactInstanceManager.currentReactContext
-+        } catch (e: Exception) {
-+            // New Architecture: reactNativeHost default getter throws RuntimeException
-+            // when only reactHost is defined. Silently skip — JS is not reachable via legacy bridge.
-+            null
-+        }
-+        context
++        reactContext?.takeIf { it.hasActiveReactInstance() }
              ?.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
              ?.emit(event, data?.let { Arguments.fromBundle(it) })
      }
-@@ -751,7 +777,12 @@ class MusicService : HeadlessJsTaskService() {
+@@ -751,7 +770,7 @@ class MusicService : HeadlessJsTaskService() {
          val payload = Arguments.createArray()
          data.forEach { payload.pushMap(Arguments.fromBundle(it)) }
  
 -        reactNativeHost.reactInstanceManager.currentReactContext
-+        val context = try {
-+            reactNativeHost.reactInstanceManager.currentReactContext
-+        } catch (e: Exception) {
-+            null
-+        }
-+        context
++        reactContext?.takeIf { it.hasActiveReactInstance() }
              ?.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
              ?.emit(event, payload)
      }

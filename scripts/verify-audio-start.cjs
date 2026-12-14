@@ -243,3 +243,27 @@ test('natif : lancement refusé, nettoyage avant liaison, échec transmis à Rea
   assert.match(start, /error !is android\.app\.ForegroundServiceStartNotAllowedException\s*\) throw error/);
   assert.match(start, /unregisterReceiver\(receiver\)\s*playerSetUpPromise = null\s*playerOptions = null\s*promise\.reject\("android_cannot_setup_player_in_background", error\)\s*return/);
 });
+
+test('Android : les deux émetteurs utilisent le contexte actif fourni par HeadlessJsTaskService', () => {
+  const kt = source(library + 'service/MusicService.kt');
+  const emitters = kt.slice(kt.indexOf('private fun emit('), kt.indexOf('override fun getTaskConfig'));
+  assert.doesNotMatch(emitters, /reactNativeHost\.reactInstanceManager/);
+  assert.equal(emitters.match(/reactContext\?\.takeIf \{ it.hasActiveReactInstance\(\) \}/g)?.length, 2);
+});
+
+test('la file native ne saute pas de piste en double sous Android, iOS reste inchangé', async () => {
+  for (const os of ['android', 'ios']) {
+    const registered = [];
+    const player = { addEventListener: name => registered.push(name) };
+    const native = {default: player, Event: new Proxy({}, {get: (_, name) => name})};
+    const module = {};
+    vm.runInNewContext(source('service.js'), {
+      module, require: name => name === 'react-native' ? {Platform:{OS: os}} : native,
+    });
+    await module.exports();
+    assert.ok(registered.includes('RemotePause'));
+    for (const key of ['RemoteNext', 'RemotePrevious']) {
+      assert.equal(registered.includes(key), os === 'ios');
+    }
+  }
+});
