@@ -491,253 +491,26 @@ const textToEmailHtml = (body, options = {}) => {
     </div>`;
 };
 
-// ==================== NOTIFICATION ANNONCE ====================
-// Trigger : quand une nouvelle annonce est créée
-
-// NOTE: Pas d'envoi push auto ici — l'admin envoie manuellement via le bouton backoffice
-// (évite les notifications en double : onCreate auto + bouton manuel)
-exports.onNewAnnouncement = functions
-  .region('europe-west1')
-  .firestore
+// ==================== NOTIFICATIONS DES PUBLICATIONS ====================
+exports.onNewAnnouncement = functions.region('europe-west1').firestore
   .document('announcements/{announcementId}')
-  .onCreate(async (snap, context) => {
-    const announcement = snap.data();
-    const docId = context.params.announcementId;
-    console.log('Nouvelle annonce créée:', docId, '- actif:', announcement.actif);
+  .onCreate((snap, context) => createPublication('announcements', snap, context.params.announcementId));
 
-    if (!announcement.actif) {
-      console.log('Annonce inactive, pas de notification push');
-      return null;
-    }
-
-    const title = '🕌 ' + (announcement.titre || 'Nouvelle annonce');
-    const fullBody = String(announcement.contenu || announcement.message || '').slice(0, 1000);
-    const body = truncate(fullBody, 150);
-
-    const message = {
-      notification: { title, body },
-      data: { type: 'announcement', id: docId, fullBody },
-      apns: {
-        payload: {
-          aps: {
-            sound: 'default',
-            badge: 1,
-            category: 'ANNOUNCEMENT',
-            'thread-id': 'announcements',
-          },
-        },
-      },
-      android: {
-        priority: 'high',
-        notification: { sound: 'default', channelId: 'announcements' },
-      },
-      topic: 'announcements',
-    };
-
-    try {
-      const response = await admin.messaging().send(message);
-      console.log('Notification annonce envoyée:', response);
-      await writeUserNotif({ audience: 'all' }, { title, body: String(announcement.contenu || announcement.message || '').slice(0, 2000), type: 'announcement', data: { type: 'announcement', id: docId } });
-
-      await snap.ref.update({
-        notificationSent: true,
-        notificationSentAt: admin.firestore.FieldValue.serverTimestamp(),
-      });
-
-      await admin.firestore().collection('notifications_history').add({
-        titre: title,
-        message: body,
-        topic: 'announcements',
-        type: 'auto_announcement',
-        envoyeePar: 'system',
-        envoyeeA: new Date(),
-        messageId: response,
-      });
-    } catch (error) {
-      console.error('Erreur notification annonce:', error);
-    }
-
-    return null;
-  });
-
-// ==================== NOTIFICATION ÉVÉNEMENT ====================
-// Trigger : quand un nouvel événement est créé
-
-exports.onNewEvent = functions
-  .region('europe-west1')
-  .firestore
+exports.onNewEvent = functions.region('europe-west1').firestore
   .document('events/{eventId}')
-  .onCreate(async (snap, context) => {
-    const event = snap.data();
-    const docId = context.params.eventId;
-    console.log('Nouvel événement créé:', docId, '- actif:', event.actif);
+  .onCreate((snap, context) => createPublication('events', snap, context.params.eventId));
 
-    if (!event.actif) {
-      console.log('Événement inactif, pas de notification push');
-      return null;
-    }
-
-    const title = '📅 ' + (event.titre || 'Nouvel événement');
-    const fullBody = String(event.description || event.contenu || '').slice(0, 1000);
-    const body = truncate(fullBody, 150);
-
-    const message = {
-      notification: { title, body },
-      data: { type: 'event', id: docId, fullBody },
-      apns: {
-        payload: {
-          aps: {
-            sound: 'default',
-            badge: 1,
-            category: 'EVENT',
-            'thread-id': 'events',
-          },
-        },
-      },
-      android: {
-        priority: 'high',
-        notification: { sound: 'default', channelId: 'events' },
-      },
-      topic: 'events',
-    };
-
-    try {
-      const response = await admin.messaging().send(message);
-      console.log('Notification événement envoyée:', response);
-      await writeUserNotif({ audience: 'all' }, { title, body: String(event.description || event.contenu || '').slice(0, 2000), type: 'event', data: { type: 'event', id: docId } });
-
-      await snap.ref.update({
-        notificationSent: true,
-        notificationSentAt: admin.firestore.FieldValue.serverTimestamp(),
-      });
-
-      await admin.firestore().collection('notifications_history').add({
-        titre: title,
-        message: body,
-        topic: 'events',
-        type: 'auto_event',
-        envoyeePar: 'system',
-        envoyeeA: new Date(),
-        messageId: response,
-      });
-    } catch (error) {
-      console.error('Erreur notification événement:', error);
-    }
-
-    return null;
-  });
-
-// ==================== NOTIFICATION JANAZA ====================
-// Trigger : quand une nouvelle Salat Janaza est créée (URGENT)
-
-// Helper partage : envoie le push janaza vers le topic + ecrit l'historique.
-// Pose un garde idempotent via notificationSent (evite tout double envoi /
-// toute recursion sur le onUpdate ci-dessous).
-async function sendJanazaPush(ref, docId, janaza) {
-  const title = '🕌 Salat Janaza' + (janaza.nomDefunt ? ' — ' + janaza.nomDefunt : '');
-  const bodyParts = [];
-  if (janaza.nomDefunt) bodyParts.push(janaza.nomDefunt);
-  if (janaza.heurePriere) bodyParts.push('à ' + janaza.heurePriere);
-  if (janaza.lieu) bodyParts.push(janaza.lieu);
-  const fullBody = bodyParts.length > 0 ? bodyParts.join(' · ') : 'Un avis de Janaza a été publié';
-
-  const message = {
-    notification: { title, body: truncate(fullBody, 150) },
-    data: { type: 'janaza', id: docId, fullBody },
-    apns: {
-      payload: {
-        aps: {
-          sound: 'default',
-          badge: 1,
-          category: 'JANAZA',
-          'thread-id': 'janaza',
-          'interruption-level': 'time-sensitive',
-        },
-      },
-    },
-    android: {
-      priority: 'high',
-      notification: { sound: 'default', channelId: 'janaza_channel' },
-    },
-    topic: 'janaza',
-  };
-
-  try {
-    const response = await admin.messaging().send(message);
-    console.log('Notification janaza envoyée:', response);
-    await writeUserNotif({ audience: 'all' }, { title, body: String(fullBody).slice(0, 2000), type: 'janaza', data: { type: 'janaza', id: docId } });
-
-    await ref.update({
-      notificationSent: true,
-      notificationSentAt: admin.firestore.FieldValue.serverTimestamp(),
-    });
-
-    await admin.firestore().collection('notifications_history').add({
-      titre: title,
-      message: fullBody,
-      topic: 'janaza',
-      type: 'auto_janaza',
-      envoyeePar: 'system',
-      envoyeeA: new Date(),
-      messageId: response,
-    });
-  } catch (error) {
-    console.error('Erreur notification janaza:', error);
-  }
-}
-
-exports.onNewJanaza = functions
-  .region('europe-west1')
-  .firestore
+exports.onNewJanaza = functions.region('europe-west1').firestore
   .document('janaza/{janazaId}')
-  .onCreate(async (snap, context) => {
-    const janaza = snap.data();
-    const docId = context.params.janazaId;
-    console.log('Nouvelle janaza créée:', docId, '- actif:', janaza.actif);
+  .onCreate((snap, context) => createPublication('janaza', snap, context.params.janazaId));
 
-    await createNotifBO({
-      type: 'janaza',
-      titre: '🕌 Avis de Janaza',
-      message: `Un avis de Janaza a été publié${janaza.nomDefunt ? ' (' + janaza.nomDefunt + ')' : ''}`,
-    });
+const createPublication = require('./editPublication').buildCreatePublication({ admin, writeUserNotif, createNotifBO });
 
-    if (!janaza.actif) {
-      console.log('Janaza inactive, pas de notification push');
-      return null;
-    }
-
-    await sendJanazaPush(snap.ref, docId, janaza);
-    return null;
-  });
-
-// Trigger : quand une janaza existante est ACTIVEE (actif false -> true).
-// Couvre le cas "creee en masque puis affichee", ou editee/republiee :
-// onCreate ne se declenche pas sur un update, donc la notif n'etait jamais
-// envoyee. Le garde notificationSent !== true evite tout double envoi et
-// toute recursion (l'update notificationSent=true repasse ici mais sort).
-exports.onJanazaActivated = functions
-  .region('europe-west1')
-  .firestore
+// Conserver le déclencheur déployé, sans aucun envoi implicite depuis un ancien onglet.
+// Une modification ne peut diffuser qu’après confirmation dans editPublication.
+exports.onJanazaActivated = functions.region('europe-west1').firestore
   .document('janaza/{janazaId}')
-  .onUpdate(async (change, context) => {
-    const before = change.before.data();
-    const after = change.after.data();
-    const docId = context.params.janazaId;
-
-    // editPublication gère le choix explicite, y compris une activation silencieuse.
-    // Les anciens backoffices conservent leur envoi à la première activation.
-    if (after.publicationRevision !== before.publicationRevision) return null;
-    const becameActive = before.actif !== true && after.actif === true;
-    const alreadyNotified = after.notificationSent === true;
-
-    if (!becameActive || alreadyNotified) {
-      return null;
-    }
-
-    console.log('Janaza activée (update), envoi notif:', docId);
-    await sendJanazaPush(change.after.ref, docId, after);
-    return null;
-  });
+  .onUpdate(async () => null);
 
 // Les modifications explicites passent par un seul point d'entrée.
 exports.editPublication = functions.region('europe-west1').https.onCall(
@@ -842,7 +615,7 @@ exports.onNotificationFromBackoffice = functions
 
     // Fix: Si deja envoye (notificationSent=true), ne pas renvoyer
     // Cela evite le double envoi cause par l'update interne
-    if (notification.notificationSent === true) {
+    if (notification.notificationSent === true || notification.dispatchId) {
       console.log('Notification deja envoyee, skip retrigger');
       return null;
     }
@@ -866,7 +639,13 @@ exports.onNotificationFromBackoffice = functions
       'non_membres': 'non_members', // Topic pour les non-adherents
     };
 
-    const fcmTopic = topicMapping[notification.topic] || 'general';
+    if (!Object.hasOwn(topicMapping, notification.topic)) {
+      // Un groupe inconnu ne doit jamais se transformer en diffusion générale.
+      await change.after.ref.update({ statut: 'echouee', error: 'Destinataires à vérifier' },
+        { lastUpdateTime: change.after.updateTime });
+      return null;
+    }
+    const fcmTopic = topicMapping[notification.topic];
     const notifTitle = notification.titre || 'Notification';
     const notifBody = truncate(notification.message, 120); // PUSH (ecran verrouille) : apercu court
     const notifBodyFull = String(notification.message || '').slice(0, 2000); // IN-APP : message complet developpe (affiche au tap)
@@ -882,13 +661,18 @@ exports.onNotificationFromBackoffice = functions
     };
     const apnsMeta = categoryMapping[fcmTopic] || categoryMapping.general;
 
+    const channelId = { announcements: 'announcements', events: 'events', janaza: 'janaza_channel' }[fcmTopic] || 'general';
+    const db = admin.firestore();
+    const log = db.collection('notifications_history').doc();
+    const stamp = () => admin.firestore.FieldValue.serverTimestamp();
+    const dispatchId = log.id;
     const message = {
       notification: {
         title: notifTitle,
         body: notifBody,
       },
       data: {
-        type: 'backoffice_notification',
+        type: 'backoffice_notification', channelId, dispatchId,
         id: context.params.notificationId,
         click_action: 'FLUTTER_NOTIFICATION_CLICK',
         fullBody: notifBodyFull,
@@ -907,7 +691,7 @@ exports.onNotificationFromBackoffice = functions
             },
             sound: 'default',
             badge: 1,
-            'content-available': 1,
+            contentAvailable: true,
             ...(apnsMeta.category && { category: apnsMeta.category }),
             ...(apnsMeta.threadId && { 'thread-id': apnsMeta.threadId }),
             ...(apnsMeta.interruptionLevel && { 'interruption-level': apnsMeta.interruptionLevel }),
@@ -919,47 +703,39 @@ exports.onNotificationFromBackoffice = functions
         priority: 'high',
         notification: {
           sound: 'default',
-          channelId: 'general',
+          channelId,
         },
       },
       topic: fcmTopic,
     };
 
+    if (Buffer.byteLength(JSON.stringify(message)) > 1900) delete message.data.fullBody;
+    const reserved = await require('./editPublication').reserveSnapshot(db, change.after, batch => {
+      batch.create(log, { title: notifTitle, body: notifBodyFull, topic: fcmTopic, source: 'backoffice',
+        dispatchId, createdAt: stamp(), status: 'En attente' });
+      return { dispatchId, dispatchStatus: 'pending' };
+    });
+    if (!reserved) return null;
+    let response;
     try {
-      const response = await admin.messaging().send(message);
-      console.log('🔔 Notification backoffice envoyée:', response);
-      await writeUserNotif({ audience: 'all' }, { title: notifTitle, body: notifBodyFull, type: notification.topic || 'other' });
-
-      // Marquer comme envoyée
-      await change.after.ref.update({
-        notificationSent: true,
-        notificationSentAt: admin.firestore.FieldValue.serverTimestamp(),
-        fcmMessageId: response,
-      });
-
-      // Enregistrer dans l'historique
-      await admin.firestore().collection('notifications_history').add({
-        title: notification.titre,
-        body: notification.message,
-        topic: fcmTopic,
-        sentAt: admin.firestore.FieldValue.serverTimestamp(),
-        messageId: response,
-        success: true,
-        source: 'backoffice',
-      });
-
-      return { success: true, messageId: response };
+      response = await admin.messaging().send(message);
     } catch (error) {
-      console.error('❌ Erreur notification backoffice:', error);
-
-      // Marquer comme echouee (sans accent pour matcher le backoffice)
-      await change.after.ref.update({
-        statut: 'echouee',
-        error: error.message,
-      });
-
-      return { error: error.message };
+      console.error('Réponse FCM non confirmée', dispatchId, error.code);
     }
+    const writes = [
+      log.update(response
+        ? { sentAt: stamp(), messageId: response, success: true, status: 'success' }
+        : { status: 'Non confirmé' }),
+      change.after.ref.update(response
+        ? { dispatchStatus: 'accepted', notificationSent: true, notificationSentAt: stamp(), fcmMessageId: response }
+        : { dispatchStatus: 'unconfirmed' }),
+    ];
+    if (response && !['members', 'non_members'].includes(fcmTopic)) writes.push(writeUserNotif({ audience: 'all' }, {
+      title: notifTitle, body: notifBodyFull, type: notification.topic || 'other', data: { dispatchId },
+    }));
+    const outcomes = await Promise.allSettled(writes);
+    if (outcomes.some(item => item.status === 'rejected')) console.error('Suivi incomplet', dispatchId);
+    return response ? { success: true, messageId: response } : { status: 'unconfirmed' };
   });
 
 // ==================== NOTIFICATION MANUELLE ====================
@@ -989,6 +765,10 @@ exports.sendManualNotification = functions
     await checkRateLimit(context.auth.uid, 'sendNotif', 10, 60);
 
     const { title, body, topic, data: customData } = data;
+    if (['announcements', 'events', 'janaza'].includes(topic)) {
+      throw new functions.https.HttpsError('failed-precondition',
+        'Rouvrez la fiche et utilisez « Republier et notifier » pour vérifier la version à envoyer.');
+    }
 
     if (!title || !body) {
       throw new functions.https.HttpsError(
@@ -999,7 +779,10 @@ exports.sendManualNotification = functions
 
     // SECURITE: whitelist des topics FCM autorisés (empêche l'envoi sur un topic arbitraire)
     const ALLOWED_TOPICS = new Set(['general', 'announcements', 'events', 'janaza', 'members', 'non_members']);
-    const safeTopic = (topic && ALLOWED_TOPICS.has(topic)) ? topic : 'general';
+    const safeTopic = topic === 'all' ? 'general' : topic;
+    if (!ALLOWED_TOPICS.has(safeTopic)) {
+      throw new functions.https.HttpsError('invalid-argument', 'Destinataires à vérifier.');
+    }
     const safeTitle = sanitizeString(title, 100);
     const safeBody = sanitizeString(body, 500);
 
@@ -1015,10 +798,6 @@ exports.sendManualNotification = functions
       }
     }
 
-    // Un avis de décès (janaza) doit partir en priorité haute / time-sensitive,
-    // pas comme une annonce banale (sinon silencé en mode Focus iOS / mauvais channel Android).
-    // Les autres sujets gardent le comportement existant.
-    const isJanaza = safeTopic === 'janaza';
     const manualFullBody = String(safeBody).slice(0, 1000);
     const message = {
       notification: {
@@ -1026,7 +805,7 @@ exports.sendManualNotification = functions
         body: truncate(safeBody, 200),
       },
       data: {
-        type: isJanaza ? 'janaza' : 'manual',
+        type: 'manual',
         sentBy: context.auth.uid,
         sentAt: new Date().toISOString(),
         fullBody: manualFullBody,
@@ -1037,9 +816,8 @@ exports.sendManualNotification = functions
           aps: {
             sound: 'default',
             badge: 1,
-            category: isJanaza ? 'JANAZA' : 'ANNOUNCEMENT',
-            'thread-id': isJanaza ? 'janaza' : 'announcements',
-            ...(isJanaza && { 'interruption-level': 'time-sensitive' }),
+            category: 'ANNOUNCEMENT',
+            'thread-id': 'announcements',
           },
         },
       },
@@ -1047,45 +825,31 @@ exports.sendManualNotification = functions
         priority: 'high',
         notification: {
           sound: 'default',
-          channelId: isJanaza ? 'janaza_channel' : 'general',
+          channelId: 'general',
         },
       },
       topic: safeTopic,
     };
 
+    const log = admin.firestore().collection('notifications_history').doc();
+    const stamp = () => admin.firestore.FieldValue.serverTimestamp();
+    message.data.dispatchId = log.id;
+    await log.create({ title: safeTitle, body: safeBody, topic: safeTopic, sentBy: context.auth.uid,
+      createdAt: stamp(), status: 'En attente' });
+    let response;
     try {
-      const response = await admin.messaging().send(message);
-      console.log('Notification manuelle envoyée:', response);
-      await writeUserNotif({ audience: 'all' }, { title, body: String(body || '').slice(0, 2000), type: 'manual', data: safeCustomData });
-
-      // Enregistrer dans Firestore pour historique
-      await admin.firestore().collection('notifications_history').add({
-        title,
-        body,
-        topic: safeTopic,
-        sentBy: context.auth.uid,
-        sentAt: admin.firestore.FieldValue.serverTimestamp(),
-        messageId: response,
-        success: true,
-      });
-
-      return { success: true, messageId: response };
+      response = await admin.messaging().send(message);
     } catch (error) {
-      console.error('Erreur notification manuelle:', error);
-
-      // Enregistrer l'erreur
-      await admin.firestore().collection('notifications_history').add({
-        title,
-        body,
-        topic: safeTopic,
-        sentBy: context.auth.uid,
-        sentAt: admin.firestore.FieldValue.serverTimestamp(),
-        error: error.message,
-        success: false,
-      });
-
-      throw new functions.https.HttpsError('internal', 'Une erreur est survenue. Veuillez réessayer.');
+      await log.update({ status: 'Non confirmé' }).catch(() => console.error('Suivi incomplet', log.id));
+      throw new functions.https.HttpsError('unavailable', 'Envoi non confirmé. Ne pas renvoyer avant vérification.');
     }
+    await log.update({ sentAt: stamp(), messageId: response, success: true, status: 'success' })
+      .catch(() => console.error('Suivi incomplet', log.id));
+    if (!['members', 'non_members'].includes(safeTopic)) {
+      await writeUserNotif({ audience: 'all' }, { title: safeTitle, body: safeBody,
+        type: 'manual', data: { ...safeCustomData, dispatchId: log.id } });
+    }
+    return { success: true, messageId: response };
   });
 
 // ==================== RAPPEL JUMU'A AUTOMATIQUE ====================
@@ -1250,29 +1014,23 @@ exports.getNotificationStats = functions
       const thirtyDaysAgo = new Date();
       thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
 
-      const snapshot = await admin.firestore()
-        .collection('notifications_history')
-        .where('sentAt', '>=', thirtyDaysAgo)
-        .get();
-
-      const stats = {
-        total: snapshot.size,
-        success: 0,
-        failed: 0,
-        byTopic: {},
-      };
-
-      snapshot.docs.forEach(doc => {
-        const data = doc.data();
-        if (data.success) {
-          stats.success++;
-        } else {
-          stats.failed++;
-        }
+      const history = admin.firestore().collection('notifications_history');
+      const snapshots = await Promise.all(['sentAt', 'createdAt', 'envoyeeA'].map(field =>
+        history.where(field, '>=', thirtyDaysAgo).get()));
+      const entries = new Map();
+      for (const snapshot of snapshots) {
+        for (const doc of snapshot.docs) entries.set(doc.id, doc.data());
+      }
+      const stats = { total: entries.size, success: 0, failed: 0, pending: 0, unconfirmed: 0, byTopic: {} };
+      for (const data of entries.values()) {
+        if (data.status === 'En attente') stats.pending++;
+        else if (data.status === 'Non confirmé') stats.unconfirmed++;
+        else if (data.success || data.messageId || data.status === 'success' || data.statut === 'envoyee') stats.success++;
+        else if (data.success === false || data.status === 'error' || data.statut === 'echouee') stats.failed++;
+        else stats.unconfirmed++;
         const topic = data.topic || 'unknown';
         stats.byTopic[topic] = (stats.byTopic[topic] || 0) + 1;
-      });
-
+      }
       return stats;
     } catch (error) {
       console.error('Erreur stats notifications:', error);

@@ -40,7 +40,6 @@ const defaultNotification = {
 const topicOptions = [
   { value: NotificationTopic.TOUS, label: 'Tous les utilisateurs' },
   { value: NotificationTopic.ANNOUNCEMENTS, label: 'Annonces' },
-  { value: NotificationTopic.PRAYER_REMINDERS, label: 'Rappels de prière' },
   { value: NotificationTopic.JANAZA, label: 'Salat Janaza' },
   { value: NotificationTopic.EVENTS, label: 'Événements' },
   { value: NotificationTopic.MEMBRES, label: 'Membres uniquement' },
@@ -79,6 +78,10 @@ export default function Notifications() {
   }, [])
 
   const handleOpenModal = (notification = null) => {
+    if (notification?.notificationSent || notification?.dispatchId) {
+      toast.info('Cette diffusion a déjà été traitée. Vérifiez son historique avant de la dupliquer.')
+      return
+    }
     if (notification) {
       setEditingNotification(notification)
       const date = notification.dateProgrammee?.toDate?.() ||
@@ -109,6 +112,10 @@ export default function Notifications() {
   }
 
   const handleSave = async () => {
+    if (!topicOptions.some(option => option.value === formData.topic)) {
+      toast.error('Choisissez un groupe de destinataires valide.')
+      return
+    }
     if (!formData.titre.trim()) {
       toast.error('Le titre est requis')
       return
@@ -152,7 +159,7 @@ export default function Notifications() {
         toast.success('Notification mise à jour')
       } else {
         await addDocument('notifications', data)
-        toast.success(sendNow ? 'Notification envoyée' : 'Notification programmée')
+        toast.success(sendNow ? 'Demande enregistrée. Vérifiez le suivi dans l’historique.' : 'Notification programmée')
       }
       handleCloseModal()
     } catch (err) {
@@ -186,6 +193,10 @@ export default function Notifications() {
   const handleSendNow = async () => {
     const notification = sendConfirmModal.notification
     if (!notification || sendingNotifId) return
+    if (!topicOptions.some(option => option.value === notification.topic)) {
+      toast.error('Groupe indisponible. Modifiez la notification pour choisir les destinataires.')
+      return
+    }
     setSendConfirmModal({ open: false, notification: null })
     setSendingNotifId(notification.id)
     try {
@@ -193,7 +204,7 @@ export default function Notifications() {
         statut: NotificationStatut.ENVOYEE,
         dateProgrammee: new Date()
       })
-      toast.success('Notification envoyée')
+      toast.success('Demande enregistrée. Vérifiez le suivi dans l’historique.')
     } catch (err) {
       console.error('Error sending notification:', err)
       toast.error('Erreur lors de l\'envoi')
@@ -265,7 +276,11 @@ export default function Notifications() {
     {
       key: 'statut',
       label: 'Statut',
-      render: (row) => <StatusBadge status={row.statut} />
+      render: (row) => row.dispatchStatus === 'unconfirmed'
+        ? <Badge variant="warning">Non confirmé</Badge>
+        : row.statut === NotificationStatut.ENVOYEE && !row.notificationSent
+          ? <Badge variant="warning">En attente</Badge>
+          : <StatusBadge status={row.statut} />
     },
     {
       key: 'actions',
@@ -324,7 +339,7 @@ export default function Notifications() {
           <div className="text-center">
             <p className="text-white/50 text-sm">Total envoyées</p>
             <p className="text-2xl font-bold text-green-400">
-              {notifications.filter(n => n.statut === NotificationStatut.ENVOYEE).length}
+              {notifications.filter(n => n.notificationSent === true).length}
             </p>
           </div>
         </Card>
@@ -540,9 +555,9 @@ export default function Notifications() {
                                 : 'bg-white/10 text-white/50'
                           }>
                             {entry.status === 'success' || entry.statut === 'envoyee'
-                              ? 'Envoyee'
+                              ? 'Acceptée'
                               : entry.status === 'error' || entry.statut === 'echouee'
-                                ? 'Echouee'
+                                ? 'Échec'
                                 : entry.status || entry.statut || '-'}
                           </Badge>
                         </td>

@@ -1,12 +1,11 @@
 import { useState, useEffect, useMemo } from 'react'
 import PublicationEditor from '../components/PublicationEditor'
 import { toast } from 'react-toastify'
-import { Heart, Plus, Pencil, Trash2, Calendar, Send, Search } from 'lucide-react'
+import { Heart, Plus, Pencil, Trash2, Calendar, Search } from 'lucide-react'
 import {
   Card,
   Button,
   Table,
-  Modal,
   ConfirmModal,
   Input,
   Textarea,
@@ -19,13 +18,10 @@ import {
 } from '../components/common'
 import {
   subscribeToJanazas,
-  updateDocument,
-  deleteDocument,
-  sendNotification
+  deleteDocument
 } from '../services/firebase'
 import { JanazaGenre, SalatOptions, defaultJanazaPhrase } from '../types'
-import { format, isPast } from 'date-fns'
-import { fr } from 'date-fns/locale'
+import { parisDay, publicationDateLabel, publicationStatus } from '../utils/publicationDates'
 
 const defaultJanaza = {
   nomDefunt: '',
@@ -34,7 +30,7 @@ const defaultJanaza = {
   age: '',
   date: '',
   heurePriere: '',
-  salatApres: SalatOptions.DHUHR,
+  salatApres: '',
   lieu: '',
   adresseCimetiere: '',
   phraseAr: defaultJanazaPhrase.ar,
@@ -62,8 +58,6 @@ export default function Janaza() {
   const [loading, setLoading] = useState(true)
   const [modalOpen, setModalOpen] = useState(false)
   const [deleteModal, setDeleteModal] = useState({ open: false, janaza: null })
-  const [notifModal, setNotifModal] = useState({ open: false, janaza: null })
-  const [sendingNotif, setSendingNotif] = useState(false)
   const [editingJanaza, setEditingJanaza] = useState(null)
   const [formData, setFormData] = useState(defaultJanaza)
   const [searchQuery, setSearchQuery] = useState('')
@@ -78,20 +72,8 @@ export default function Janaza() {
     )
   }, [janazas, searchQuery])
 
-  // Séparer janazas à venir et passées
-  const janazasAVenir = useMemo(() => {
-    return filteredJanazas.filter(j => {
-      const date = j.date?.toDate?.() || new Date(j.date)
-      return !isPast(date) || format(date, 'yyyy-MM-dd') === format(new Date(), 'yyyy-MM-dd')
-    })
-  }, [filteredJanazas])
-
-  const janazasPassees = useMemo(() => {
-    return filteredJanazas.filter(j => {
-      const date = j.date?.toDate?.() || new Date(j.date)
-      return isPast(date) && format(date, 'yyyy-MM-dd') !== format(new Date(), 'yyyy-MM-dd')
-    })
-  }, [filteredJanazas])
+  const janazasAVenir = filteredJanazas.filter(j => !publicationStatus(j).past)
+  const janazasPassees = filteredJanazas.filter(j => publicationStatus(j).past)
 
   useEffect(() => {
     const unsubscribe = subscribeToJanazas((data) => {
@@ -104,21 +86,15 @@ export default function Janaza() {
   const handleOpenModal = (janaza = null) => {
     if (janaza) {
       setEditingJanaza(janaza)
-      let formattedDate = ''
-      try {
-        const date = janaza.date?.toDate?.() || new Date(janaza.date)
-        formattedDate = format(date, 'yyyy-MM-dd')
-      } catch {
-        formattedDate = ''
-      }
+      const formattedDate = parisDay(janaza.date)
       setFormData({
         nomDefunt: janaza.nomDefunt || '',
         prenomDefunt: janaza.prenomDefunt || '',
-        genre: janaza.genre || JanazaGenre.HOMME,
-        age: janaza.age || '',
+        genre: janaza.genre || '',
+        age: janaza.age ?? '',
         date: formattedDate,
         heurePriere: janaza.heurePriere || '',
-        salatApres: janaza.salatApres || SalatOptions.DHUHR,
+        salatApres: salatOptions.some(option => option.value === janaza.salatApres) ? janaza.salatApres : '',
         lieu: janaza.lieu || '',
         adresseCimetiere: janaza.adresseCimetiere || '',
         phraseAr: janaza.phraseAr || defaultJanazaPhrase.ar,
@@ -151,80 +127,6 @@ export default function Janaza() {
     }
   }
 
-  // Générer le contenu de la notification pour prévisualisation
-  const getNotificationContent = (janaza) => {
-    if (!janaza) return { title: '', body: '' }
-
-    const janazaDate = janaza.date?.toDate?.() || new Date(janaza.date)
-    const dateStr = format(janazaDate, 'EEEE d MMMM yyyy', { locale: fr })
-
-    // Titre avec emoji
-    const title = `🕌 Salat Janaza - ${janaza.nomDefunt || 'Défunt(e)'}`
-
-    // Corps : date + heure/salat + lieu + phrase
-    let body = `📅 ${dateStr}`
-
-    if (janaza.heurePriere) {
-      body += ` à ${janaza.heurePriere}`
-    } else if (janaza.salatApres) {
-      const salatLabel = salatOptions.find(s => s.value === janaza.salatApres)?.label || janaza.salatApres
-      body += `\n⏰ ${salatLabel}`
-    }
-
-    if (janaza.lieu) {
-      body += `\n📍 ${janaza.lieu}`
-    }
-
-    // Ajouter la phrase de condoléances
-    if (janaza.phraseFr) {
-      body += `\n\n${janaza.phraseFr}`
-    }
-
-    return { title, body }
-  }
-
-  // Ouvrir la modal de confirmation
-  const handleOpenNotifModal = (janaza) => {
-    setNotifModal({ open: true, janaza })
-  }
-
-  // Envoyer la notification après confirmation
-  const handleConfirmSendNotification = async () => {
-    const janaza = notifModal.janaza
-    if (!janaza) return
-
-    setSendingNotif(true)
-    try {
-      const { title, body } = getNotificationContent(janaza)
-
-      await sendNotification(
-        title,
-        body,
-        'janaza',
-        { type: 'janaza', id: janaza.id }
-      )
-      await updateDocument('janaza', janaza.id, {
-        notificationSent: true,
-        notificationSentAt: new Date()
-      })
-      toast.success('Notification envoyée à tous les utilisateurs !')
-      setNotifModal({ open: false, janaza: null })
-    } catch (err) {
-      console.error('Error sending notification:', err)
-      toast.error('Erreur lors de l\'envoi de la notification')
-    } finally {
-      setSendingNotif(false)
-    }
-  }
-
-  const getGenreLabel = (genre) => {
-    switch (genre) {
-      case JanazaGenre.FEMME: return 'Femme'
-      case JanazaGenre.ENFANT: return 'Enfant'
-      default: return 'Homme'
-    }
-  }
-
   const columns = [
     {
       key: 'nomDefunt',
@@ -235,8 +137,8 @@ export default function Janaza() {
             {row.prenomDefunt ? `${row.prenomDefunt} ${row.nomDefunt}` : row.nomDefunt}
           </p>
           <p className="text-sm text-white/50">
-            {getGenreLabel(row.genre)}
-            {row.age && ` - ${row.age} ans`}
+            {genreOptions.find(option => option.value === row.genre)?.label || '—'}
+            {row.age != null && row.age !== '' && ` - ${row.age} ans`}
           </p>
         </div>
       )
@@ -253,7 +155,7 @@ export default function Janaza() {
             <div>
               <p className="text-white flex items-center gap-1">
                 <Calendar className="w-3 h-3" />
-                {format(date, 'd MMMM yyyy', { locale: fr })}
+                {publicationDateLabel(date)}
               </p>
               <p className="text-sm text-white/50">
                 {row.salatApres ? salatOptions.find(s => s.value === row.salatApres)?.label : ''}
@@ -271,7 +173,7 @@ export default function Janaza() {
       label: 'Lieu',
       render: (row) => (
         <div>
-          <span className="text-white/70">{row.lieu || 'Mosquée'}</span>
+          <span className="text-white/70">{row.lieu || '—'}</span>
           {row.adresseCimetiere && (
             <p className="text-sm text-white/50">Cimetière : {row.adresseCimetiere}</p>
           )}
@@ -298,14 +200,6 @@ export default function Janaza() {
             title="Modifier"
           >
             <Pencil className="w-4 h-4 text-white/50" />
-          </button>
-          <button
-            onClick={() => handleOpenNotifModal(row)}
-            className={`p-2 rounded-lg transition-colors ${row.notificationSent ? 'opacity-50 cursor-not-allowed' : 'hover:bg-green-500/10'}`}
-            title={row.notificationSent ? 'Notification déjà envoyée' : 'Envoyer une notification'}
-            disabled={row.notificationSent || ['pending', 'unconfirmed'].includes(row.publicationStatus)}
-          >
-            <Send className={`w-4 h-4 ${row.notificationSent ? 'text-white/30' : 'text-green-400'}`} />
           </button>
           <button
             onClick={() => setDeleteModal({ open: true, janaza: row })}
@@ -433,7 +327,7 @@ export default function Janaza() {
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <Select
-              label="Genre"
+              label="Genre" placeholder="Non précisé"
               value={formData.genre}
               onChange={(e) => setFormData({ ...formData, genre: e.target.value })}
               options={genreOptions}
@@ -456,6 +350,7 @@ export default function Janaza() {
             />
             <Select
               label="Après quelle prière"
+              placeholder="Choisir une prière ou saisir une heure"
               value={formData.salatApres}
               onChange={(e) => setFormData({ ...formData, salatApres: e.target.value })}
               options={salatOptions}
@@ -463,7 +358,7 @@ export default function Janaza() {
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <Input
-              label="Heure précise (optionnel)"
+              label="Heure précise (si connue)"
               type="time"
               value={formData.heurePriere}
               onChange={(e) => setFormData({ ...formData, heurePriere: e.target.value })}
@@ -531,60 +426,6 @@ export default function Janaza() {
         confirmText="Supprimer"
         danger
       />
-
-      {/* Notification Confirmation Modal */}
-      <Modal
-        isOpen={notifModal.open}
-        onClose={() => setNotifModal({ open: false, janaza: null })}
-        title="Envoyer une notification"
-        size="md"
-      >
-        {notifModal.janaza && (
-          <div className="space-y-4">
-            <div className="bg-amber-500/10 border border-amber-500/30 rounded-lg p-4">
-              <p className="text-amber-400 text-sm flex items-center gap-2">
-                <Send className="w-4 h-4" />
-                Cette notification sera envoyée à <strong>tous les utilisateurs</strong> de l'application.
-              </p>
-            </div>
-
-            {/* Prévisualisation */}
-            <div>
-              <p className="text-white/50 text-sm mb-2">Prévisualisation de la notification :</p>
-              <div className="bg-white/5 border border-white/10 rounded-lg p-4">
-                <p className="text-white font-semibold mb-2">
-                  {getNotificationContent(notifModal.janaza).title}
-                </p>
-                <p className="text-white/70 text-sm whitespace-pre-line">
-                  {getNotificationContent(notifModal.janaza).body}
-                </p>
-              </div>
-            </div>
-
-            {/* Détails inclus */}
-            <div className="text-sm text-white/50">
-              <p>Informations incluses :</p>
-              <ul className="list-disc list-inside mt-1 space-y-1">
-                <li>Nom du défunt : {notifModal.janaza.nomDefunt}</li>
-                <li>Date complète (jour + date)</li>
-                {notifModal.janaza.heurePriere && <li>Heure : {notifModal.janaza.heurePriere}</li>}
-                {notifModal.janaza.salatApres && <li>Après : {salatOptions.find(s => s.value === notifModal.janaza.salatApres)?.label}</li>}
-                {notifModal.janaza.lieu && <li>Lieu : {notifModal.janaza.lieu}</li>}
-                <li>Phrase de condoléances</li>
-              </ul>
-            </div>
-          </div>
-        )}
-        <div className="flex justify-end gap-3 mt-6">
-          <Button variant="ghost" onClick={() => setNotifModal({ open: false, janaza: null })}>
-            Annuler
-          </Button>
-          <Button onClick={handleConfirmSendNotification} loading={sendingNotif}>
-            <Send className="w-4 h-4 mr-2" />
-            Envoyer la notification
-          </Button>
-        </div>
-      </Modal>
     </div>
   )
 }

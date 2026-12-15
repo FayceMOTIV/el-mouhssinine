@@ -3,18 +3,26 @@ import { BellRing, Send } from 'lucide-react'
 import { toast } from 'react-toastify'
 import { Button, Modal } from './common'
 import { addDocument, editPublication } from '../services/firebase'
+import { publicationStatus } from '../utils/publicationDates'
 
-function validate(topic, form) {
+function validate(topic, form, sending) {
+  if (sending && topic === 'janaza' && !form.heurePriere && !form.salatApres) {
+    return 'Choisissez une prière ou précisez une heure avant la diffusion.'
+  }
   if (topic === 'janaza' && !form.nomDefunt.trim()) return 'Le nom du défunt est requis.'
   if (topic !== 'janaza' && !form.titre.trim()) return 'Le titre est requis.'
   if (topic === 'announcements' && !form.contenu.trim()) return 'Le contenu est requis.'
   if (topic !== 'announcements' && !form.date) return 'La date est requise.'
 }
 
-const uncertain = 'Envoi non confirmé. Vérifiez l’historique avant de republier.'
+const uncertain = 'Envoi non confirmé. Ne renvoyez pas le message avant vérification.'
 
 export default function PublicationEditor({ original, topic, form, title, onClose, children }) {
   const [review, setReview] = useState(null)
+  const uncertainDelivery = ['pending', 'unconfirmed'].includes(original?.publicationStatus)
+  const [verified, setVerified] = useState(false)
+  const [confirmedPast, setConfirmedPast] = useState(false)
+  const past = review && publicationStatus(review.values).past
   const [ready, setReady] = useState(false)
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
@@ -29,6 +37,8 @@ export default function PublicationEditor({ original, topic, form, title, onClos
   }, [review])
 
   function changeStep(next) {
+    setConfirmedPast(false)
+    setVerified(false)
     setReady(false)
     setError('')
     setReview(next)
@@ -45,25 +55,30 @@ export default function PublicationEditor({ original, topic, form, title, onClos
   async function submit(action) {
     if (lock.current || (action === 'republish' && !ready)) return
     const values = review?.values || form
-    const problem = validate(topic, values)
+    if (!original && action === 'save' && values.actif) action = 'preview'
+    const problem = validate(topic, values, action !== 'save')
+    if (action === 'republish' && uncertainDelivery && !verified) return
+    if (action === 'republish' && publicationStatus(values).past && !confirmedPast) {
+      return setError('La date est passée. Revenez à la fiche pour la vérifier.')
+    }
     if (problem) return setError(problem)
     lock.current = true
     setBusy(action)
     setError('')
     try {
-      if (!original) {
-        const data = { ...values }
+      if (!original && action !== 'preview') {
+        const data = { ...values, ...(confirmedPast && { confirmedPastDate: true }) }
         if (data.date) data.date = new Date(data.date)
-        if (topic === 'janaza') data.age = values.age ? Number(values.age) : null
+        if (topic === 'janaza') data.age = values.age === '' ? null : Number(values.age)
         await addDocument(topic, data)
-        toast.success(values.actif ? 'Publication créée.' : 'Fiche créée et masquée.')
+        toast.success(values.actif ? 'Publication créée. Vérifiez le suivi de l’envoi dans l’historique.' : 'Fiche créée et masquée.')
       } else {
-        const last = original.updatedAt
+        const last = original?.updatedAt
         const result = await editPublication({
-          action, topic, id: original.id, form: values,
-          revision: original.publicationRevision ?? 0,
+          action, topic, id: original?.id || 'new', form: values,
+          revision: original?.publicationRevision ?? 0,
           updated: last?.seconds == null ? null : last.seconds + ':' + last.nanoseconds,
-          ...(review && { confirmation: review.notification }),
+          ...(review && { confirmation: review.notification, confirmedPastDate: confirmedPast, confirmedUncertain: verified }),
         })
         if (action === 'preview') {
           changeStep({ values, notification: result })
@@ -86,7 +101,7 @@ export default function PublicationEditor({ original, topic, form, title, onClos
   }
 
   return (
-    <Modal isOpen onClose={cancel} title={review ? 'Confirmer la republication' : title}
+    <Modal isOpen onClose={cancel} title={review ? (original ? 'Confirmer la republication' : 'Confirmer la création') : title}
       size={review ? 'md' : 'xl'} showClose={!busy} fitViewport>
       <div ref={panel}>
         {review ? (
@@ -99,11 +114,19 @@ export default function PublicationEditor({ original, topic, form, title, onClos
               <p className="mt-3 font-semibold text-white">{review.notification.title}</p>
               <p className="mt-1 whitespace-pre-line text-sm text-white/80">{review.notification.body}</p>
             </div>
-            {review.values.date && review.values.date < new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Paris' }).format(new Date()) &&
-              <p className="mt-3 text-sm text-amber-300">Cette date est passée. Vérifiez-la avant de confirmer.</p>}
-            {original.notificationSent && <p className="mt-3 text-sm text-amber-300">Une notification a déjà été envoyée pour cette fiche.</p>}
-            {['pending', 'unconfirmed'].includes(original.publicationStatus) &&
-              <p className="mt-3 text-sm text-amber-300">{uncertain}</p>}
+            {past && (
+              <label className="mt-4 flex gap-2 text-sm text-amber-300">
+                <input type="checkbox" checked={confirmedPast} onChange={event => setConfirmedPast(event.target.checked)} />
+                La date ou l’heure est passée. Je confirme avoir vérifié cet horaire.
+              </label>
+            )}
+            {original?.notificationSent && <p className="mt-3 text-sm text-amber-300">Une notification a déjà été envoyée pour cette fiche.</p>}
+            {uncertainDelivery && (
+              <label className="mt-4 flex gap-2 text-sm text-amber-300">
+                <input type="checkbox" checked={verified} onChange={event => setVerified(event.target.checked)} />
+                L’envoi précédent est incertain. J’ai vérifié l’historique et je confirme une nouvelle diffusion.
+              </label>
+            )}
           </>
         ) : (
           <>
@@ -125,9 +148,9 @@ export default function PublicationEditor({ original, topic, form, title, onClos
               {original ? 'Enregistrer' : 'Créer'}
             </Button>
           )}
-          {original && (review ? (
+          {(original || review) && (review ? (
             <Button key="confirm" type="button" icon={Send} loading={busy === 'republish'}
-              disabled={!ready || !!busy || !!error} onClick={() => submit('republish')}>Confirmer l’envoi</Button>
+              disabled={!ready || !!busy || !!error || (past && !confirmedPast) || (uncertainDelivery && !verified)} onClick={() => submit('republish')}>Confirmer l’envoi</Button>
           ) : (
             <Button key="review" type="button" icon={BellRing} loading={busy === 'preview'}
               disabled={!!busy} onClick={() => submit('preview')}>Republier et notifier</Button>

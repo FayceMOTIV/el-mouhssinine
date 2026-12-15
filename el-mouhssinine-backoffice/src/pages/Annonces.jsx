@@ -1,12 +1,11 @@
 import { useState, useEffect, useMemo } from 'react'
 import PublicationEditor from '../components/PublicationEditor'
 import { toast } from 'react-toastify'
-import { Megaphone, Plus, Pencil, Trash2, Eye, EyeOff, Copy, Send, Search } from 'lucide-react'
+import { Megaphone, Plus, Pencil, Trash2, Eye, EyeOff, Copy, Search } from 'lucide-react'
 import {
   Card,
   Button,
   Table,
-  Modal,
   ConfirmModal,
   Input,
   Textarea,
@@ -19,8 +18,7 @@ import {
 import {
   subscribeToAnnonces,
   updateDocument,
-  deleteDocument,
-  sendNotification
+  deleteDocument
 } from '../services/firebase'
 import { format } from 'date-fns'
 import { fr } from 'date-fns/locale'
@@ -38,8 +36,6 @@ export default function Annonces() {
   const [loading, setLoading] = useState(true)
   const [modalOpen, setModalOpen] = useState(false)
   const [deleteModal, setDeleteModal] = useState({ open: false, annonce: null })
-  const [notifModal, setNotifModal] = useState({ open: false, annonce: null })
-  const [sendingNotif, setSendingNotif] = useState(false)
   const [editingAnnonce, setEditingAnnonce] = useState(null)
   const [formData, setFormData] = useState(defaultAnnonce)
   const [searchQuery, setSearchQuery] = useState('')
@@ -121,55 +117,6 @@ export default function Annonces() {
     toast.info('Annonce dupliquée - modifiez et créez')
   }
 
-  // Générer le contenu de la notification pour prévisualisation
-  const getNotificationContent = (annonce) => {
-    if (!annonce) return { title: '', body: '' }
-
-    // Titre avec emoji
-    const title = `📢 ${annonce.titre || 'Nouvelle annonce'}`
-
-    // Corps : contenu tronqué à 150 caractères
-    const body = annonce.contenu?.length > 150
-      ? annonce.contenu.substring(0, 150) + '...'
-      : annonce.contenu || ''
-
-    return { title, body }
-  }
-
-  // Ouvrir la modal de confirmation
-  const handleOpenNotifModal = (annonce) => {
-    setNotifModal({ open: true, annonce })
-  }
-
-  // Envoyer la notification après confirmation
-  const handleConfirmSendNotification = async () => {
-    const annonce = notifModal.annonce
-    if (!annonce) return
-
-    setSendingNotif(true)
-    try {
-      const { title, body } = getNotificationContent(annonce)
-
-      await sendNotification(
-        title,
-        body,
-        'announcements',
-        { type: 'announcement', id: annonce.id }
-      )
-      await updateDocument('announcements', annonce.id, {
-        notificationSent: true,
-        notificationSentAt: new Date()
-      })
-      toast.success('Notification envoyée à tous les utilisateurs !')
-      setNotifModal({ open: false, annonce: null })
-    } catch (err) {
-      console.error('Error sending notification:', err)
-      toast.error('Erreur lors de l\'envoi de la notification')
-    } finally {
-      setSendingNotif(false)
-    }
-  }
-
   const columns = [
     {
       key: 'titre',
@@ -237,14 +184,6 @@ export default function Annonces() {
             title="Modifier"
           >
             <Pencil className="w-4 h-4 text-white/50" />
-          </button>
-          <button
-            onClick={() => handleOpenNotifModal(row)}
-            className={`p-2 rounded-lg transition-colors ${row.notificationSent ? 'opacity-50 cursor-not-allowed' : 'hover:bg-green-500/10'}`}
-            title={row.notificationSent ? 'Notification déjà envoyée' : 'Envoyer une notification'}
-            disabled={row.notificationSent || ['pending', 'unconfirmed'].includes(row.publicationStatus)}
-          >
-            <Send className={`w-4 h-4 ${row.notificationSent ? 'text-white/30' : 'text-green-400'}`} />
           </button>
           <button
             onClick={() => setDeleteModal({ open: true, annonce: row })}
@@ -400,55 +339,6 @@ export default function Annonces() {
         confirmText="Supprimer"
         danger
       />
-
-      {/* Notification Confirmation Modal */}
-      <Modal
-        isOpen={notifModal.open}
-        onClose={() => setNotifModal({ open: false, annonce: null })}
-        title="Envoyer une notification"
-        size="md"
-      >
-        {notifModal.annonce && (
-          <div className="space-y-4">
-            <div className="bg-amber-500/10 border border-amber-500/30 rounded-lg p-4">
-              <p className="text-amber-400 text-sm flex items-center gap-2">
-                <Send className="w-4 h-4" />
-                Cette notification sera envoyée à <strong>tous les utilisateurs</strong> de l'application.
-              </p>
-            </div>
-
-            {/* Prévisualisation */}
-            <div>
-              <p className="text-white/50 text-sm mb-2">Prévisualisation de la notification :</p>
-              <div className="bg-white/5 border border-white/10 rounded-lg p-4">
-                <p className="text-white font-semibold mb-2">
-                  {getNotificationContent(notifModal.annonce).title}
-                </p>
-                <p className="text-white/70 text-sm whitespace-pre-line">
-                  {getNotificationContent(notifModal.annonce).body}
-                </p>
-              </div>
-            </div>
-
-            {/* Détails */}
-            <div className="text-sm text-white/50">
-              <p>Contenu original : {notifModal.annonce.contenu?.length || 0} caractères</p>
-              {notifModal.annonce.contenu?.length > 150 && (
-                <p className="text-amber-400/70">Le contenu sera tronqué à 150 caractères</p>
-              )}
-            </div>
-          </div>
-        )}
-        <div className="flex justify-end gap-3 mt-6">
-          <Button variant="ghost" onClick={() => setNotifModal({ open: false, annonce: null })}>
-            Annuler
-          </Button>
-          <Button onClick={handleConfirmSendNotification} loading={sendingNotif}>
-            <Send className="w-4 h-4 mr-2" />
-            Envoyer la notification
-          </Button>
-        </div>
-      </Modal>
     </div>
   )
 }

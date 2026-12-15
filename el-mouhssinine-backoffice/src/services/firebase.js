@@ -1,3 +1,4 @@
+import { dateFields, notificationJournal } from '../utils/notificationJournal'
 import { initializeApp } from 'firebase/app'
 import {
   getFirestore,
@@ -539,7 +540,14 @@ export const getAdminByUid = async (uid) => {
 // Notifications
 export const getNotifications = () => getCollection('notifications', [orderBy('createdAt', 'desc')])
 export const subscribeToNotifications = (cb) => subscribeToCollection('notifications', cb, [orderBy('createdAt', 'desc')])
-export const subscribeToNotificationsHistory = (cb) => subscribeToCollection('notifications_history', cb, [orderBy('createdAt', 'desc'), limit(50)])
+export const subscribeToNotificationsHistory = (cb) => {
+  const groups = new Map()
+  const stops = dateFields.map(field => subscribeToCollection('notifications_history', rows => {
+    groups.set(field, rows)
+    if (groups.size === dateFields.length) cb(notificationJournal(groups.values()))
+  }, [orderBy(field, 'desc'), limit(50)]))
+  return () => stops.forEach(stop => stop())
+}
 
 // Parametres
 export const getSettings = () => getDocument('settings', 'general')
