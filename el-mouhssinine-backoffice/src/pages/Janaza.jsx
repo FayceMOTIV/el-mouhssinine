@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo } from 'react'
+import PublicationEditor from '../components/PublicationEditor'
 import { toast } from 'react-toastify'
 import { Heart, Plus, Pencil, Trash2, Calendar, Send, Search } from 'lucide-react'
 import {
@@ -18,7 +19,6 @@ import {
 } from '../components/common'
 import {
   subscribeToJanazas,
-  addDocument,
   updateDocument,
   deleteDocument,
   sendNotification
@@ -66,7 +66,6 @@ export default function Janaza() {
   const [sendingNotif, setSendingNotif] = useState(false)
   const [editingJanaza, setEditingJanaza] = useState(null)
   const [formData, setFormData] = useState(defaultJanaza)
-  const [saving, setSaving] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
 
   // Filtrer les janazas par recherche
@@ -137,40 +136,6 @@ export default function Janaza() {
     setModalOpen(false)
     setEditingJanaza(null)
     setFormData(defaultJanaza)
-  }
-
-  const handleSave = async () => {
-    if (!formData.nomDefunt.trim()) {
-      toast.error('Le nom du défunt est requis')
-      return
-    }
-    if (!formData.date) {
-      toast.error('La date est requise')
-      return
-    }
-
-    setSaving(true)
-    try {
-      const data = {
-        ...formData,
-        date: new Date(formData.date),
-        age: formData.age ? parseInt(formData.age) : null
-      }
-
-      if (editingJanaza) {
-        await updateDocument('janaza', editingJanaza.id, data)
-        toast.success('Janaza mise à jour')
-      } else {
-        await addDocument('janaza', data)
-        toast.success('Janaza créée')
-      }
-      handleCloseModal()
-    } catch (err) {
-      console.error('Error saving janaza:', err)
-      toast.error('Erreur lors de la sauvegarde')
-    } finally {
-      setSaving(false)
-    }
   }
 
   const handleDelete = async () => {
@@ -338,7 +303,7 @@ export default function Janaza() {
             onClick={() => handleOpenNotifModal(row)}
             className={`p-2 rounded-lg transition-colors ${row.notificationSent ? 'opacity-50 cursor-not-allowed' : 'hover:bg-green-500/10'}`}
             title={row.notificationSent ? 'Notification déjà envoyée' : 'Envoyer une notification'}
-            disabled={row.notificationSent}
+            disabled={row.notificationSent || ['pending', 'unconfirmed'].includes(row.publicationStatus)}
           >
             <Send className={`w-4 h-4 ${row.notificationSent ? 'text-white/30' : 'text-green-400'}`} />
           </button>
@@ -443,11 +408,12 @@ export default function Janaza() {
       )}
 
       {/* Create/Edit Modal */}
-      <Modal
-        isOpen={modalOpen}
+      {modalOpen && <PublicationEditor
+        topic="janaza"
+        original={editingJanaza}
+        form={formData}
         onClose={handleCloseModal}
         title={editingJanaza ? 'Modifier la janaza' : 'Nouvelle janaza'}
-        size="xl"
       >
         <div className="space-y-4">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -553,15 +519,7 @@ export default function Janaza() {
             onChange={(checked) => setFormData({ ...formData, actif: checked })}
           />
         </div>
-        <div className="flex justify-end gap-3 mt-6">
-          <Button variant="ghost" onClick={handleCloseModal}>
-            Annuler
-          </Button>
-          <Button onClick={handleSave} loading={saving}>
-            {editingJanaza ? 'Mettre à jour' : 'Créer'}
-          </Button>
-        </div>
-      </Modal>
+      </PublicationEditor>}
 
       {/* Delete Confirmation */}
       <ConfirmModal

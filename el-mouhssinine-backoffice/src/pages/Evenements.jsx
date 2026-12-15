@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo } from 'react'
+import PublicationEditor from '../components/PublicationEditor'
 import { toast } from 'react-toastify'
 import { Calendar, Plus, Pencil, Trash2, MapPin, Clock, Copy, Send, Search } from 'lucide-react'
 import {
@@ -17,7 +18,6 @@ import {
 } from '../components/common'
 import {
   subscribeToEvenements,
-  addDocument,
   updateDocument,
   deleteDocument,
   sendNotification
@@ -46,7 +46,6 @@ export default function Evenements() {
   const [sendingNotif, setSendingNotif] = useState(false)
   const [editingEvenement, setEditingEvenement] = useState(null)
   const [formData, setFormData] = useState(defaultEvenement)
-  const [saving, setSaving] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
 
@@ -101,39 +100,6 @@ export default function Evenements() {
     setModalOpen(false)
     setEditingEvenement(null)
     setFormData(defaultEvenement)
-  }
-
-  const handleSave = async () => {
-    if (!formData.titre.trim()) {
-      toast.error('Le titre est requis')
-      return
-    }
-    if (!formData.date) {
-      toast.error('La date est requise')
-      return
-    }
-
-    setSaving(true)
-    try {
-      const data = {
-        ...formData,
-        date: new Date(formData.date)
-      }
-
-      if (editingEvenement) {
-        await updateDocument('events', editingEvenement.id, data)
-        toast.success('Événement mis à jour')
-      } else {
-        await addDocument('events', data)
-        toast.success('Événement créé')
-      }
-      handleCloseModal()
-    } catch (err) {
-      console.error('Error saving evenement:', err)
-      toast.error('Erreur lors de la sauvegarde')
-    } finally {
-      setSaving(false)
-    }
   }
 
   const handleDelete = async () => {
@@ -317,7 +283,7 @@ export default function Evenements() {
             onClick={() => handleOpenNotifModal(row)}
             className={`p-2 rounded-lg transition-colors ${row.notificationSent ? 'opacity-50 cursor-not-allowed' : 'hover:bg-green-500/10'}`}
             title={row.notificationSent ? 'Notification déjà envoyée' : 'Envoyer une notification'}
-            disabled={row.notificationSent}
+            disabled={row.notificationSent || ['pending', 'unconfirmed'].includes(row.publicationStatus)}
           >
             <Send className={`w-4 h-4 ${row.notificationSent ? 'text-white/30' : 'text-green-400'}`} />
           </button>
@@ -388,11 +354,12 @@ export default function Evenements() {
       )}
 
       {/* Create/Edit Modal */}
-      <Modal
-        isOpen={modalOpen}
+      {modalOpen && <PublicationEditor
+        topic="events"
+        original={editingEvenement}
+        form={formData}
         onClose={handleCloseModal}
         title={editingEvenement ? 'Modifier l\'événement' : 'Nouvel événement'}
-        size="xl"
       >
         <div className="space-y-4">
           <div className="relative">
@@ -491,15 +458,7 @@ export default function Evenements() {
             onChange={(checked) => setFormData({ ...formData, actif: checked })}
           />
         </div>
-        <div className="flex justify-end gap-3 mt-6">
-          <Button variant="ghost" onClick={handleCloseModal}>
-            Annuler
-          </Button>
-          <Button onClick={handleSave} loading={saving}>
-            {editingEvenement ? 'Mettre à jour' : 'Créer'}
-          </Button>
-        </div>
-      </Modal>
+      </PublicationEditor>}
 
       {/* Delete Confirmation */}
       <ConfirmModal

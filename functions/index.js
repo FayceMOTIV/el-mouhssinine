@@ -724,6 +724,9 @@ exports.onJanazaActivated = functions
     const after = change.after.data();
     const docId = context.params.janazaId;
 
+    // editPublication gère le choix explicite, y compris une activation silencieuse.
+    // Les anciens backoffices conservent leur envoi à la première activation.
+    if (after.publicationRevision !== before.publicationRevision) return null;
     const becameActive = before.actif !== true && after.actif === true;
     const alreadyNotified = after.notificationSent === true;
 
@@ -735,6 +738,13 @@ exports.onJanazaActivated = functions
     await sendJanazaPush(change.after.ref, docId, after);
     return null;
   });
+
+// Les modifications explicites passent par un seul point d'entrée.
+exports.editPublication = functions.region('europe-west1').https.onCall(
+  require('./editPublication').buildEditPublication({
+    admin, HttpsError: functions.https.HttpsError, isAdmin, checkRateLimit, writeUserNotif,
+  })
+);
 
 // ==================== NOTIFICATION POPUP ====================
 // Envoie une notification push quand une popup active est créée

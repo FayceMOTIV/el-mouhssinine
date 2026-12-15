@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo } from 'react'
+import PublicationEditor from '../components/PublicationEditor'
 import { toast } from 'react-toastify'
 import { Megaphone, Plus, Pencil, Trash2, Eye, EyeOff, Copy, Send, Search } from 'lucide-react'
 import {
@@ -17,7 +18,6 @@ import {
 } from '../components/common'
 import {
   subscribeToAnnonces,
-  addDocument,
   updateDocument,
   deleteDocument,
   sendNotification
@@ -42,7 +42,6 @@ export default function Annonces() {
   const [sendingNotif, setSendingNotif] = useState(false)
   const [editingAnnonce, setEditingAnnonce] = useState(null)
   const [formData, setFormData] = useState(defaultAnnonce)
-  const [saving, setSaving] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
 
   // Filtrer les annonces par recherche
@@ -84,34 +83,6 @@ export default function Annonces() {
     setModalOpen(false)
     setEditingAnnonce(null)
     setFormData(defaultAnnonce)
-  }
-
-  const handleSave = async () => {
-    if (!formData.titre.trim()) {
-      toast.error('Le titre est requis')
-      return
-    }
-    if (!formData.contenu.trim()) {
-      toast.error('Le contenu est requis')
-      return
-    }
-
-    setSaving(true)
-    try {
-      if (editingAnnonce) {
-        await updateDocument('announcements', editingAnnonce.id, formData)
-        toast.success('Annonce mise à jour')
-      } else {
-        await addDocument('announcements', formData)
-        toast.success('Annonce créée')
-      }
-      handleCloseModal()
-    } catch (err) {
-      console.error('Error saving annonce:', err)
-      toast.error('Erreur lors de la sauvegarde')
-    } finally {
-      setSaving(false)
-    }
   }
 
   const handleToggleActive = async (annonce) => {
@@ -271,7 +242,7 @@ export default function Annonces() {
             onClick={() => handleOpenNotifModal(row)}
             className={`p-2 rounded-lg transition-colors ${row.notificationSent ? 'opacity-50 cursor-not-allowed' : 'hover:bg-green-500/10'}`}
             title={row.notificationSent ? 'Notification déjà envoyée' : 'Envoyer une notification'}
-            disabled={row.notificationSent}
+            disabled={row.notificationSent || ['pending', 'unconfirmed'].includes(row.publicationStatus)}
           >
             <Send className={`w-4 h-4 ${row.notificationSent ? 'text-white/30' : 'text-green-400'}`} />
           </button>
@@ -342,11 +313,12 @@ export default function Annonces() {
       )}
 
       {/* Create/Edit Modal */}
-      <Modal
-        isOpen={modalOpen}
+      {modalOpen && <PublicationEditor
+        topic="announcements"
+        original={editingAnnonce}
+        form={formData}
         onClose={handleCloseModal}
         title={editingAnnonce ? 'Modifier l\'annonce' : 'Nouvelle annonce'}
-        size="xl"
       >
         <div className="space-y-4">
           <div className="relative">
@@ -416,15 +388,7 @@ export default function Annonces() {
             onChange={(checked) => setFormData({ ...formData, actif: checked })}
           />
         </div>
-        <div className="flex justify-end gap-3 mt-6">
-          <Button variant="ghost" onClick={handleCloseModal}>
-            Annuler
-          </Button>
-          <Button onClick={handleSave} loading={saving}>
-            {editingAnnonce ? 'Mettre à jour' : 'Créer'}
-          </Button>
-        </div>
-      </Modal>
+      </PublicationEditor>}
 
       {/* Delete Confirmation */}
       <ConfirmModal

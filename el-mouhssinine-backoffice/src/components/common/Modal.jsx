@@ -7,6 +7,7 @@ export default function Modal({
   title,
   children,
   size = 'md',
+  fitViewport = false,
   showClose = true
 }) {
   useEffect(() => {
@@ -55,7 +56,7 @@ export default function Modal({
         aria-modal="true"
         aria-labelledby="modal-title"
         className={`
-          relative w-full ${sizes[size]} bg-bg-dark border border-border-gold
+          relative w-full ${sizes[size]} ${fitViewport ? 'flex max-h-[calc(100dvh-2rem)] flex-col' : ''} bg-bg-dark border border-border-gold
           rounded-2xl shadow-2xl transform transition-all duration-300
           animate-in fade-in zoom-in-95
         `}
@@ -75,7 +76,7 @@ export default function Modal({
         </div>
 
         {/* Content */}
-        <div className={`p-6 overflow-y-auto ${size === 'preview' ? 'max-h-[95vh]' : 'max-h-[90vh]'}`}>
+        <div className={`${fitViewport ? 'min-h-0 p-4 sm:p-6' : 'p-6'} overflow-y-auto ${size === 'preview' ? 'max-h-[95vh]' : 'max-h-[90vh]'}`}>
           {children}
         </div>
       </div>

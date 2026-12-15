@@ -212,6 +212,12 @@ export const getDocument = async (collectionName, docId) => {
   return docSnap.exists() ? { id: docSnap.id, ...docSnap.data() } : null
 }
 
+export const editPublication = async request => {
+  if (isDemoMode || !functions) throw new Error('Service de publication indisponible')
+  const result = await httpsCallable(functions, 'editPublication')(request)
+  return result.data
+}
+
 export const addDocument = async (collectionName, data) => {
   if (isDemoMode) {
     const newId = `demo-${Date.now()}`
