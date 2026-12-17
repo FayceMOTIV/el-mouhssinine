@@ -1,5 +1,6 @@
 import React, { useRef, useEffect, useState } from 'react';
 import { View, Text, I18nManager, Platform } from 'react-native';
+import { TabBarVisibility } from './TabBarVisibility';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import OnboardingConsentScreen from '../screens/OnboardingConsentScreen';
@@ -156,80 +157,84 @@ const SpiritualStack = () => {
 
 // Tab Navigator Component
 const TabNavigatorComponent = () => {
+  const [hidden, setHidden] = useState(false);
   const { bottom } = useSafeAreaInsets();
   const bottomPadding = Platform.OS === 'android' ? Math.max(25, bottom + 6) : 25;
   const { t } = useLanguage();
 
   return (
-    <Tab.Navigator
-      screenOptions={{
-        headerShown: false,
-        tabBarStyle: {
-          backgroundColor: colors.accentDark,
-          height: 65 + bottomPadding,
-          paddingBottom: bottomPadding,
-          paddingTop: 10,
-          borderTopWidth: 0,
-          position: 'absolute',
-          bottom: 0,
-          left: 0,
-          right: 0,
-          flexDirection: 'row', // Forcer LTR
-        },
-        tabBarLabelStyle: {
-          fontSize: 11,
-          fontWeight: '600',
-          marginTop: 4,
-        },
-        tabBarIconStyle: {
-          marginBottom: 0,
-        },
-        tabBarActiveTintColor: '#c9a227',
-        tabBarInactiveTintColor: 'rgba(255,255,255,0.6)',
-        tabBarLabelPosition: 'below-icon',
-      }}
-    >
-      <Tab.Screen
-        name="Home"
-        component={HomeScreen}
-        options={{
-          tabBarLabel: t('home'),
-          tabBarIcon: () => <Text style={{ fontSize: 24 }}>🕌</Text>,
+    <TabBarVisibility.Provider value={setHidden}>
+      <Tab.Navigator
+        screenOptions={{
+          headerShown: false,
+          tabBarStyle: {
+            display: hidden ? 'none' : 'flex',
+            backgroundColor: colors.accentDark,
+            height: 65 + bottomPadding,
+            paddingBottom: bottomPadding,
+            paddingTop: 10,
+            borderTopWidth: 0,
+            position: 'absolute',
+            bottom: 0,
+            left: 0,
+            right: 0,
+            flexDirection: 'row', // Forcer LTR
+          },
+          tabBarLabelStyle: {
+            fontSize: 11,
+            fontWeight: '600',
+            marginTop: 4,
+          },
+          tabBarIconStyle: {
+            marginBottom: 0,
+          },
+          tabBarActiveTintColor: '#c9a227',
+          tabBarInactiveTintColor: 'rgba(255,255,255,0.6)',
+          tabBarLabelPosition: 'below-icon',
         }}
-      />
-      <Tab.Screen
-        name="Donations"
-        component={DonationsScreen}
-        options={{
-          tabBarLabel: t('donations'),
-          tabBarIcon: () => <Text style={{ fontSize: 24 }}>💝</Text>,
-        }}
-      />
-      <Tab.Screen
-        name="Member"
-        component={MemberScreen}
-        options={{
-          tabBarLabel: t('member'),
-          tabBarIcon: () => <Text style={{ fontSize: 24 }}>👤</Text>,
-        }}
-      />
-      <Tab.Screen
-        name="Spiritual"
-        component={SpiritualStack}
-        options={{
-          tabBarLabel: t('quran'),
-          tabBarIcon: () => <Text style={{ fontSize: 24 }}>📖</Text>,
-        }}
-      />
-      <Tab.Screen
-        name="More"
-        component={MoreScreen}
-        options={{
-          tabBarLabel: t('more'),
-          tabBarIcon: () => <Text style={{ fontSize: 24 }}>☰</Text>,
-        }}
-      />
-    </Tab.Navigator>
+      >
+        <Tab.Screen
+          name="Home"
+          component={HomeScreen}
+          options={{
+            tabBarLabel: t('home'),
+            tabBarIcon: () => <Text style={{ fontSize: 24 }}>🕌</Text>,
+          }}
+        />
+        <Tab.Screen
+          name="Donations"
+          component={DonationsScreen}
+          options={{
+            tabBarLabel: t('donations'),
+            tabBarIcon: () => <Text style={{ fontSize: 24 }}>💝</Text>,
+          }}
+        />
+        <Tab.Screen
+          name="Member"
+          component={MemberScreen}
+          options={{
+            tabBarLabel: t('member'),
+            tabBarIcon: () => <Text style={{ fontSize: 24 }}>👤</Text>,
+          }}
+        />
+        <Tab.Screen
+          name="Spiritual"
+          component={SpiritualStack}
+          options={{
+            tabBarLabel: t('quran'),
+            tabBarIcon: () => <Text style={{ fontSize: 24 }}>📖</Text>,
+          }}
+        />
+        <Tab.Screen
+          name="More"
+          component={MoreScreen}
+          options={{
+            tabBarLabel: t('more'),
+            tabBarIcon: () => <Text style={{ fontSize: 24 }}>☰</Text>,
+          }}
+        />
+      </Tab.Navigator>
+    </TabBarVisibility.Provider>
   );
 };
 

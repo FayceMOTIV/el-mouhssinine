@@ -3,7 +3,6 @@ import React, {
   useEffect,
   useCallback,
   useRef,
-  useLayoutEffect,
 } from 'react';
 import {
   View,
@@ -25,6 +24,7 @@ import {
   TouchableWithoutFeedback,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useHideTabBar } from '../navigation/TabBarVisibility';
 import { useNavigation } from '@react-navigation/native';
 import { colors, spacing, borderRadius } from '../theme/colors';
 
@@ -196,30 +196,7 @@ const QuranReadScreen: React.FC = () => {
   currentPageRef.current = currentPage;
   const translateX = useRef(new Animated.Value(0)).current;
 
-  // Masquer la tab bar quand cet écran est affiché
-  useLayoutEffect(() => {
-    const parent = navigation.getParent();
-    if (parent) {
-      parent.setOptions({ tabBarStyle: { display: 'none' } });
-    }
-    return () => {
-      if (parent) {
-        parent.setOptions({
-          tabBarStyle: {
-            backgroundColor: colors.accentDark,
-            height: 90,
-            paddingBottom: 25,
-            paddingTop: 10,
-            borderTopWidth: 0,
-            position: 'absolute',
-            bottom: 0,
-            left: 0,
-            right: 0,
-          },
-        });
-      }
-    };
-  }, [navigation]);
+  useHideTabBar(true);
 
   // Charger la page sauvegardée et les favoris
   useEffect(() => {
