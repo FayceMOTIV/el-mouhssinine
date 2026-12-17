@@ -13,7 +13,6 @@ import notifee, { EventType } from '@notifee/react-native';
 import AppNavigator from './src/navigation/AppNavigator';
 import { colors } from './src/theme/colors';
 import { LanguageProvider } from './src/context/LanguageContext';
-import { initTTS } from './src/services/tts';
 import {
   initializeFCM,
   setupForegroundHandler,
@@ -113,11 +112,6 @@ const App: React.FC = () => {
       initSentry();
 
       // Bug 14 Fix: try/catch individuel pour éviter splash infinie si un service échoue
-      try {
-        await initTTS();
-      } catch (e) {
-        console.warn('[App] TTS init failed:', e);
-      }
       try {
         await initializeFCM();
       } catch (e) {

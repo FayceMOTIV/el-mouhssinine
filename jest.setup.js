@@ -1,3 +1,4 @@
+/* global jest */
 /**
  * Jest Setup - Mocks pour El Mouhssinine
  */
@@ -50,6 +51,10 @@ jest.mock('@react-native-firebase/firestore', () => {
   };
 
   const mockDoc = {
+    onSnapshot: jest.fn(callback => {
+      callback({ exists: () => false, data: () => undefined });
+      return jest.fn();
+    }),
     get: jest.fn().mockResolvedValue({ exists: () => false, data: () => null }),
     set: jest.fn().mockResolvedValue(undefined),
     update: jest.fn().mockResolvedValue(undefined),
@@ -72,16 +77,21 @@ jest.mock('@react-native-firebase/functions', () => () => ({
 }));
 
 // Mock Firebase Messaging
-jest.mock('@react-native-firebase/messaging', () => () => ({
-  requestPermission: jest.fn().mockResolvedValue(1),
-  getToken: jest.fn().mockResolvedValue('mock-fcm-token'),
-  subscribeToTopic: jest.fn().mockResolvedValue(undefined),
-  unsubscribeFromTopic: jest.fn().mockResolvedValue(undefined),
-  onMessage: jest.fn(() => jest.fn()),
-  onNotificationOpenedApp: jest.fn(() => jest.fn()),
-  getInitialNotification: jest.fn().mockResolvedValue(null),
-  setBackgroundMessageHandler: jest.fn(),
-}));
+jest.mock('@react-native-firebase/messaging', () =>
+  Object.assign(
+    () => ({
+      requestPermission: jest.fn().mockResolvedValue(1),
+      getToken: jest.fn().mockResolvedValue('mock-fcm-token'),
+      subscribeToTopic: jest.fn().mockResolvedValue(undefined),
+      unsubscribeFromTopic: jest.fn().mockResolvedValue(undefined),
+      onMessage: jest.fn(() => jest.fn()),
+      onNotificationOpenedApp: jest.fn(() => jest.fn()),
+      getInitialNotification: jest.fn().mockResolvedValue(null),
+      setBackgroundMessageHandler: jest.fn(),
+    }),
+    { AuthorizationStatus: { AUTHORIZED: 1, PROVISIONAL: 2 } },
+  ),
+);
 
 // Mock AsyncStorage
 jest.mock('@react-native-async-storage/async-storage', () => ({
@@ -107,6 +117,7 @@ jest.mock('@stripe/stripe-react-native', () => ({
 
 // Mock Notifee
 jest.mock('@notifee/react-native', () => ({
+  setBadgeCount: jest.fn().mockResolvedValue(undefined),
   createChannel: jest.fn().mockResolvedValue('channel-id'),
   displayNotification: jest.fn().mockResolvedValue(undefined),
   cancelNotification: jest.fn().mockResolvedValue(undefined),
@@ -209,6 +220,7 @@ jest.mock('react-native-track-player', () => {
 // Mock react-native-tts
 jest.mock('react-native-tts', () => {
   const mock = {
+    getInitStatus: jest.fn().mockResolvedValue('success'),
     setDefaultLanguage: jest.fn().mockResolvedValue(undefined),
     setDefaultRate: jest.fn().mockResolvedValue(undefined),
     setDefaultPitch: jest.fn().mockResolvedValue(undefined),
@@ -258,3 +270,27 @@ if (process.env.JEST_SILENT) {
     debug: jest.fn(),
   };
 }
+
+// Les services natifs de télémétrie ne sont pas chargés par le moteur JS de Jest.
+jest.mock('@react-native-firebase/crashlytics', () => () => ({
+  setUserId: jest.fn().mockResolvedValue(undefined),
+  setAttribute: jest.fn().mockResolvedValue(undefined),
+  log: jest.fn(),
+  recordError: jest.fn(),
+}));
+jest.mock('@react-native-firebase/analytics', () => () => ({
+  logEvent: jest.fn().mockResolvedValue(undefined),
+  logScreenView: jest.fn().mockResolvedValue(undefined),
+}));
+jest.mock('@react-native-firebase/perf', () => () => ({
+  startTrace: jest.fn().mockResolvedValue({ stop: jest.fn() }),
+}));
+jest.mock('expo-location', () => ({
+  getForegroundPermissionsAsync: jest
+    .fn()
+    .mockResolvedValue({ status: 'denied' }),
+}));
+jest.mock('expo-sensors', () => ({
+  Magnetometer: { isAvailableAsync: jest.fn().mockResolvedValue(false) },
+}));
+jest.mock('expo-updates', () => ({ isEnabled: false }));

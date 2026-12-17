@@ -20,7 +20,7 @@ describe('TTS Service', () => {
   });
 
   describe('initTTS', () => {
-    it('devrait initialiser le TTS avec la langue arabe', (done) => {
+    it('devrait initialiser le TTS avec la langue arabe', done => {
       jest.isolateModules(() => {
         const { initTTS } = require('../tts');
         initTTS().then((result: boolean) => {
@@ -35,7 +35,7 @@ describe('TTS Service', () => {
   });
 
   describe('speakArabic', () => {
-    it('devrait parler le texte en arabe', (done) => {
+    it('devrait parler le texte en arabe', done => {
       jest.isolateModules(() => {
         const { speakArabic } = require('../tts');
         speakArabic('بسم الله').then(() => {
@@ -48,7 +48,7 @@ describe('TTS Service', () => {
   });
 
   describe('stopSpeaking', () => {
-    it('devrait arreter la lecture', (done) => {
+    it('devrait arreter la lecture', done => {
       jest.isolateModules(() => {
         const { initTTS, stopSpeaking } = require('../tts');
         initTTS().then(() => {
@@ -60,7 +60,7 @@ describe('TTS Service', () => {
       });
     });
 
-    it('devrait gerer les erreurs silencieusement', (done) => {
+    it('devrait gerer les erreurs silencieusement', done => {
       (Tts.stop as jest.Mock).mockRejectedValueOnce(new Error('No speech'));
       jest.isolateModules(() => {
         const { stopSpeaking } = require('../tts');
@@ -69,6 +69,44 @@ describe('TTS Service', () => {
           done();
         });
       });
+    });
+  });
+});
+
+describe('Disponibilité réelle du moteur vocal', () => {
+  beforeEach(() => jest.clearAllMocks());
+
+  it('attend le moteur une seule fois, même pour deux demandes simultanées', async () => {
+    await jest.isolateModulesAsync(async () => {
+      const { initTTS } = require('../tts');
+      expect(await Promise.all([initTTS(), initTTS()])).toEqual([true, true]);
+      expect(Tts.getInitStatus).toHaveBeenCalledTimes(1);
+      expect(Tts.setDefaultRate).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('ne lance pas de lecture sans moteur et permet un nouvel essai', async () => {
+    await jest.isolateModulesAsync(async () => {
+      const { initTTS, isTtsAvailable } = require('../tts');
+      (Tts.getInitStatus as jest.Mock).mockRejectedValueOnce({
+        code: 'no_engine',
+      });
+      expect(await initTTS()).toBe(false);
+      expect(isTtsAvailable()).toBe(false);
+      expect(Tts.setDefaultRate).not.toHaveBeenCalled();
+      expect(await initTTS()).toBe(true);
+      expect(isTtsAvailable()).toBe(true);
+    });
+  });
+
+  it('utilise ar si la voix régionale est absente', async () => {
+    await jest.isolateModulesAsync(async () => {
+      const { initTTS } = require('../tts');
+      (Tts.setDefaultLanguage as jest.Mock).mockRejectedValueOnce({
+        code: 'lang_missing_data',
+      });
+      expect(await initTTS()).toBe(true);
+      expect(Tts.setDefaultLanguage).toHaveBeenLastCalledWith('ar');
     });
   });
 });

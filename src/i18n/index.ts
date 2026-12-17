@@ -4,6 +4,8 @@ export type Language = 'fr' | 'ar';
 
 export const translations = {
   fr: {
+    voiceUnavailable: 'Voix arabe indisponible',
+    voiceInstructions: 'Dans les réglages de synthèse vocale du téléphone, activez une voix arabe ou téléchargez-la, puis réessayez.',
     // Common (Alert messages)
     commonError: 'Erreur',
     commonSuccess: 'Succès',
@@ -713,6 +715,8 @@ export const translations = {
   },
 
   ar: {
+    voiceUnavailable: 'الصوت العربي غير متاح',
+    voiceInstructions: 'فعّل صوتًا عربيًا أو نزّله من إعدادات تحويل النص إلى كلام في هاتفك، ثم حاول مجددًا.',
     // Common (Alert messages)
     commonError: 'خطأ',
     commonSuccess: 'تم بنجاح',

@@ -1,6 +1,6 @@
 /**
  * Service pour stocker et gérer l'historique des notifications
- * Les notifications sont automatiquement effacées après 24h
+ * Les invités consultent uniquement les notifications locales.
  */
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -17,6 +17,7 @@ export interface StoredNotification {
   timestamp: number; // Unix timestamp en ms
   type: 'prayer' | 'backoffice' | 'message' | 'event' | 'janaza' | 'other';
   read: boolean;
+  ownerUid?: string | null;
 }
 
 // ==================== CONSTANTES ====================
@@ -24,7 +25,6 @@ export interface StoredNotification {
 const NOTIFICATION_HISTORY_KEY = '@notification_history';
 const READ_IDS_KEY = '@notification_read_ids';
 const DELETED_IDS_KEY = '@notification_deleted_ids';
-const MAX_AGE_MS = 24 * 60 * 60 * 1000; // 24 heures (notifs locales foreground)
 const DISPLAY_AGE_MS = 30 * 24 * 60 * 60 * 1000; // 30 jours (centre de notif Firestore)
 
 // --- Suivi local des notifs marquées lues (couvre les broadcasts non modifiables côté Firestore) ---
@@ -64,24 +64,21 @@ const addLocalDeletedIds = async (ids: string[]): Promise<void> => {
 const fetchFirestoreNotifs = async (): Promise<StoredNotification[]> => {
   try {
     const uid = auth().currentUser?.uid;
+    // Les règles de user_notifications exigent une session, même pour les annonces.
+    if (!uid) return [];
     const cutoffTs = firestore.Timestamp.fromMillis(Date.now() - DISPLAY_AGE_MS);
-    const queries: Promise<any>[] = [];
-    if (uid) {
-      queries.push(
-        firestore().collection('user_notifications')
-          .where('userId', '==', uid)
-          .where('createdAt', '>=', cutoffTs)
-          .orderBy('createdAt', 'desc').limit(50).get(),
-      );
-    }
-    queries.push(
+    const snaps = await Promise.all([
+      firestore().collection('user_notifications')
+        .where('userId', '==', uid)
+        .where('createdAt', '>=', cutoffTs)
+        .orderBy('createdAt', 'desc').limit(50).get(),
       firestore().collection('user_notifications')
         .where('audience', '==', 'all')
         .where('createdAt', '>=', cutoffTs)
         .orderBy('createdAt', 'desc').limit(50).get(),
-    );
-    const snaps = await Promise.all(queries);
+    ]);
     const readIds = await getLocalReadIds();
+    if (auth().currentUser?.uid !== uid) return [];
     const out: StoredNotification[] = [];
     snaps.forEach(snap => snap.forEach((doc: any) => {
       const d = doc.data();
@@ -104,30 +101,32 @@ const fetchFirestoreNotifs = async (): Promise<StoredNotification[]> => {
 
 // ==================== FUNCTIONS ====================
 
-/**
- * Nettoie les notifications de plus de 24h
- */
-const cleanOldNotifications = (notifications: StoredNotification[]): StoredNotification[] => {
-  const cutoff = Date.now() - MAX_AGE_MS;
-  return notifications.filter(n => n.timestamp > cutoff);
-};
+// Une notification locale possède un identifiant généré par addNotificationToHistory.
+// Les anciens caches contiennent également des copies de documents Firestore.
+const isLocal = (item: StoredNotification) => item.id.startsWith('notif_');
 
-/**
- * Récupère l'historique des notifications (max 24h)
- */
 export const getNotificationHistory = async (): Promise<StoredNotification[]> => {
   try {
     // 1. Notifs locales (reçues app ouverte)
     const stored = await AsyncStorage.getItem(NOTIFICATION_HISTORY_KEY);
     const local: StoredNotification[] = stored ? JSON.parse(stored) : [];
-    // 2. Notifs Firestore (reçues même app fermée : perso + broadcasts)
+    const uid = auth().currentUser?.uid;
     const remote = await fetchFirestoreNotifs();
-    // 3. Fusion + déduplication par id (Firestore prioritaire)
-    const byId = new Map<string, StoredNotification>();
-    [...remote, ...local].forEach(n => { if (!byId.has(n.id)) byId.set(n.id, n); });
-    // 4. Filtrer sur 30 jours + retirer les notifs supprimées localement + trier
-    const cutoff = Date.now() - DISPLAY_AGE_MS;
     const deletedIds = await getLocalDeletedIds();
+    const currentUid = auth().currentUser?.uid;
+    const visibleLocal = local.filter(n => {
+      if (!isLocal(n)) return false;
+      // Avant le cloisonnement du cache, aucun propriétaire n'était enregistré.
+      if (n.ownerUid === undefined) return n.type === 'prayer';
+      return n.ownerUid === (currentUid ?? null);
+    });
+    // Une déconnexion ou un changement de compte peut survenir pendant la lecture.
+    const byId = new Map<string, StoredNotification>();
+    if (uid === currentUid) remote.forEach(n => byId.set(n.id, n));
+    visibleLocal.forEach(n => {
+      if (!byId.has(n.id)) byId.set(n.id, n);
+    });
+    const cutoff = Date.now() - DISPLAY_AGE_MS;
     const merged = [...byId.values()].filter(n => n.timestamp > cutoff && !deletedIds.has(n.id));
     merged.sort((a, b) => b.timestamp - a.timestamp);
     return merged.slice(0, 60);
@@ -147,6 +146,7 @@ export const addNotificationToHistory = async (
   type: StoredNotification['type'] = 'other'
 ): Promise<void> => {
   try {
+    const ownerUid = auth().currentUser?.uid ?? null;
     const history = await getNotificationHistory();
 
     // Déduplication : vérifier si une notif identique existe dans les 2 dernières minutes
@@ -169,13 +169,13 @@ export const addNotificationToHistory = async (
       timestamp: now,
       type,
       read: false,
+      ownerUid,
     };
 
-    // Ajouter au début du tableau
-    history.unshift(newNotif);
-
-    // Limiter à 50 notifications max pour éviter trop de stockage
-    const limited = history.slice(0, 50);
+    // Ne jamais recopier dans le cache local les documents lus avec une session.
+    const stored = await AsyncStorage.getItem(NOTIFICATION_HISTORY_KEY);
+    const local: StoredNotification[] = stored ? JSON.parse(stored) : [];
+    const limited = [newNotif, ...local.filter(isLocal)].slice(0, 50);
 
     await AsyncStorage.setItem(NOTIFICATION_HISTORY_KEY, JSON.stringify(limited));
     logger.log('[NotifHistory] Notification ajoutée:', title);

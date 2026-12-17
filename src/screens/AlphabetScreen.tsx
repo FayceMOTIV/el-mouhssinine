@@ -24,7 +24,7 @@ interface AlphabetScreenProps {
 type ViewMode = 'grid' | 'list' | 'groups';
 
 const AlphabetScreen: React.FC<AlphabetScreenProps> = ({ navigation }) => {
-  const { t, isRTL } = useLanguage();
+  const { t } = useLanguage();
   const insets = useSafeAreaInsets();
   const [viewMode, setViewMode] = useState<ViewMode>('list');
   const [showSpecial, setShowSpecial] = useState(false);
@@ -34,7 +34,6 @@ const AlphabetScreen: React.FC<AlphabetScreenProps> = ({ navigation }) => {
   };
 
   const handlePlaySound = (letter: ArabicLetter) => {
-    // TTS est toujours disponible (react-native-tts installé)
     speakArabic(letter.isolated);
   };
 
@@ -57,7 +56,7 @@ const AlphabetScreen: React.FC<AlphabetScreenProps> = ({ navigation }) => {
 
   const renderListView = () => (
     <View style={styles.listContainer}>
-      {arabicAlphabet.map((letter, index) => (
+      {arabicAlphabet.map(letter => (
         <View key={letter.id} style={styles.listItem}>
           <TouchableOpacity
             style={styles.listMainContent}

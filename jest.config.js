@@ -22,6 +22,6 @@ module.exports = {
     '@react-native-community/netinfo': '<rootDir>/__mocks__/netinfo.js',
   },
   transformIgnorePatterns: [
-    'node_modules/(?!(react-native|@react-native|@react-navigation|react-native-linear-gradient|@notifee|@react-native-firebase|react-native-track-player|react-native-tts|@react-native-community|@stripe)/)',
+    'node_modules/(?!(react-native|@react-native|@react-navigation|react-native-linear-gradient|@notifee|@react-native-firebase|react-native-track-player|react-native-tts|react-native-safe-area-context|@react-native-community|@stripe)/)',
   ],
 };

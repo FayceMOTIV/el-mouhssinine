@@ -8,6 +8,7 @@ import {
   Dimensions,
   Platform,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors } from '../theme/colors';
 import { RepeatMode, PlaybackSpeed } from '../hooks/useQuranPlayer';
 import { useLanguage } from '../context/LanguageContext';
@@ -57,6 +58,7 @@ export const QuranMiniPlayer: React.FC<QuranMiniPlayerProps> = ({
   onClose,
 }) => {
   const { t } = useLanguage();
+  const { bottom } = useSafeAreaInsets();
   const slideAnim = useRef(new Animated.Value(100)).current;
   const progressAnim = useRef(new Animated.Value(0)).current;
   const loadingAnim = useRef(new Animated.Value(0)).current;
@@ -69,7 +71,7 @@ export const QuranMiniPlayer: React.FC<QuranMiniPlayerProps> = ({
       tension: 50,
       friction: 8,
     }).start();
-  }, []);
+  }, [slideAnim]);
 
   // Animation de progression
   useEffect(() => {
@@ -78,7 +80,7 @@ export const QuranMiniPlayer: React.FC<QuranMiniPlayerProps> = ({
       duration: 100,
       useNativeDriver: false,
     }).start();
-  }, [verseProgress]);
+  }, [progressAnim, verseProgress]);
 
   // Animation de chargement
   useEffect(() => {
@@ -103,22 +105,9 @@ export const QuranMiniPlayer: React.FC<QuranMiniPlayerProps> = ({
       loadingAnim.stopAnimation();
       loadingAnim.setValue(0);
     }
-  }, [isLoading]);
+  }, [isLoading, loadingAnim]);
 
   const overallProgress = ((currentVerse + 1) / totalVerses) * 100;
-
-  const getRepeatIcon = () => {
-    switch (repeatMode) {
-      case 'verse':
-        return '1';
-      case 'surah':
-        return 'All';
-      case 'range':
-        return 'A-B';
-      default:
-        return '';
-    }
-  };
 
   const getRepeatLabel = () => {
     switch (repeatMode) {
@@ -148,6 +137,7 @@ export const QuranMiniPlayer: React.FC<QuranMiniPlayerProps> = ({
       style={[
         styles.container,
         {
+          paddingBottom: Platform.OS === 'android' ? bottom + 10 : 20,
           transform: [{ translateY: slideAnim }],
         },
       ]}
@@ -308,7 +298,6 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.15,
     shadowRadius: 16,
     elevation: 12,
-    paddingBottom: Platform.OS === 'ios' ? 20 : 10,
   },
   surahProgressBar: {
     height: 2,

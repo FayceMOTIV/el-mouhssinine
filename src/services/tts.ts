@@ -1,100 +1,102 @@
-// Text-to-Speech service using react-native-tts
+import { Alert } from 'react-native';
+import type { ReactNativeTts } from 'react-native-tts';
+import { getLanguage, translations } from '../i18n';
 import { logger } from '../utils';
 
-let Tts: any = null;
-let ttsInitialized = false;
+let engine: ReactNativeTts | undefined;
+let initialized = false;
+let unavailable = false;
+let initializing: Promise<boolean> | undefined;
 let listenersAdded = false;
+let speechRequest = 0;
 
-const loadTts = () => {
-  if (Tts) return true;
-  try {
-    Tts = require('react-native-tts').default;
-    return true;
-  } catch (e) {
-    logger.error('[TTS] Native module failed to load:', e);
-    return false;
-  }
+const showUnavailable = async () => {
+  const language = await getLanguage().catch(() => 'fr' as const);
+  const messages = translations[language] ?? translations.fr;
+  Alert.alert(messages.voiceUnavailable, messages.voiceInstructions);
 };
 
-// Initialize TTS - exported for App.tsx
-export const initTTS = async (): Promise<boolean> => {
-  if (ttsInitialized) return true;
-  if (!loadTts()) return false;
-
+// Le moteur Android se connecte de façon asynchrone. Ne jamais bloquer
+// l'ouverture de l'application sur un service vocal facultatif.
+async function configureVoice(): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    // Ajouter les listeners une seule fois
+    const tts: ReactNativeTts = require('react-native-tts').default;
+    engine = tts;
+    await Promise.race([
+      tts.getInitStatus(),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error('TTS timeout')), 8000);
+      }),
+    ]);
     if (!listenersAdded) {
-      Tts.addEventListener('tts-start', () => logger.log('[TTS] Started'));
-      Tts.addEventListener('tts-finish', () => logger.log('[TTS] Finished'));
-      Tts.addEventListener('tts-error', (err: any) => logger.log('[TTS] Error:', err));
+      tts.addEventListener('tts-error', () => {
+        initialized = false;
+        unavailable = true;
+        void showUnavailable();
+      });
       listenersAdded = true;
     }
 
-    // Configure for Arabic - try ar-SA, fallback to ar
     try {
-      await Tts.setDefaultLanguage('ar-SA');
+      await tts.setDefaultLanguage('ar-SA');
     } catch {
-      logger.log('[TTS] ar-SA not available, trying ar...');
-      try {
-        await Tts.setDefaultLanguage('ar');
-      } catch {
-        logger.log('[TTS] ar not available, will use system default');
-      }
+      await tts.setDefaultLanguage('ar');
     }
-
-    await Tts.setDefaultRate(0.4, false); // Slower for learning
-    await Tts.setDefaultPitch(1.0);
-
-    ttsInitialized = true;
-    logger.log('[TTS] Initialized successfully');
+    await tts.setDefaultRate(0.4, false);
+    await tts.setDefaultPitch(1.0);
+    initialized = true;
+    unavailable = false;
     return true;
   } catch (error) {
-    logger.error('[TTS] Initialization error:', error);
+    unavailable = true;
+    logger.warn('[TTS] Voix arabe indisponible', error);
     return false;
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
   }
-};
+}
+
+export function initTTS(): Promise<boolean> {
+  if (initialized) return Promise.resolve(true);
+  if (!initializing) {
+    initializing = configureVoice().finally(() => {
+      initializing = undefined;
+    });
+  }
+  return initializing;
+}
 
 export const speakArabic = async (text: string): Promise<void> => {
+  const request = ++speechRequest;
+  const ready = await initTTS();
+  if (request !== speechRequest) return;
+  if (!ready || !engine) {
+    await showUnavailable();
+    return;
+  }
   try {
-    if (!ttsInitialized) {
-      await initTTS();
-    }
-    if (!Tts) return;
-
-    await Tts.stop();
-
-    // Speak the text
-    logger.log('[TTS] Speaking:', text);
-    await Tts.speak(text, {
-      iosVoiceId: '',  // Laisser iOS choisir la meilleure voix disponible
-      rate: 0.4,
-    } as any);
+    await engine.stop();
+    if (request === speechRequest) await engine.speak(text);
   } catch (error) {
-    logger.error('[TTS] Error speaking:', error);
-    // Fallback: try without options
-    try {
-      await Tts.speak(text);
-    } catch (fallbackError) {
-      logger.error('[TTS] Fallback also failed:', fallbackError);
-    }
+    initialized = false;
+    unavailable = true;
+    logger.warn('[TTS] Lecture impossible', error);
+    await showUnavailable();
   }
 };
 
-export const isTtsAvailable = (): boolean => {
-  return true;
-};
+// Autoriser un premier essai avant que le moteur ait été interrogé.
+export const isTtsAvailable = (): boolean => !unavailable;
 
 export const stopSpeaking = async (): Promise<void> => {
+  speechRequest++;
+  if (!initialized || !engine) return;
   try {
-    if (!Tts) return;
-    await Tts.stop();
+    await engine.stop();
   } catch (error) {
-    logger.error('[TTS] Error stopping:', error);
+    logger.warn('[TTS] Arrêt impossible', error);
   }
 };
 
-export default {
-  speakArabic,
-  isTtsAvailable,
-  stopSpeaking,
-};
+export default { speakArabic, isTtsAvailable, stopSpeaking };

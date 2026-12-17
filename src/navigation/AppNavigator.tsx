@@ -1,5 +1,6 @@
 import React, { useRef, useEffect, useState } from 'react';
-import { View, Text, I18nManager } from 'react-native';
+import { View, Text, I18nManager, Platform } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import OnboardingConsentScreen from '../screens/OnboardingConsentScreen';
 import ProminentDisclosure from '../components/ProminentDisclosure';
@@ -155,6 +156,8 @@ const SpiritualStack = () => {
 
 // Tab Navigator Component
 const TabNavigatorComponent = () => {
+  const { bottom } = useSafeAreaInsets();
+  const bottomPadding = Platform.OS === 'android' ? Math.max(25, bottom + 6) : 25;
   const { t } = useLanguage();
 
   return (
@@ -163,8 +166,8 @@ const TabNavigatorComponent = () => {
         headerShown: false,
         tabBarStyle: {
           backgroundColor: colors.accentDark,
-          height: 90,
-          paddingBottom: 25,
+          height: 65 + bottomPadding,
+          paddingBottom: bottomPadding,
           paddingTop: 10,
           borderTopWidth: 0,
           position: 'absolute',
@@ -191,7 +194,7 @@ const TabNavigatorComponent = () => {
         component={HomeScreen}
         options={{
           tabBarLabel: t('home'),
-          tabBarIcon: ({ focused }) => <Text style={{ fontSize: 24 }}>🕌</Text>,
+          tabBarIcon: () => <Text style={{ fontSize: 24 }}>🕌</Text>,
         }}
       />
       <Tab.Screen
@@ -199,7 +202,7 @@ const TabNavigatorComponent = () => {
         component={DonationsScreen}
         options={{
           tabBarLabel: t('donations'),
-          tabBarIcon: ({ focused }) => <Text style={{ fontSize: 24 }}>💝</Text>,
+          tabBarIcon: () => <Text style={{ fontSize: 24 }}>💝</Text>,
         }}
       />
       <Tab.Screen
@@ -207,7 +210,7 @@ const TabNavigatorComponent = () => {
         component={MemberScreen}
         options={{
           tabBarLabel: t('member'),
-          tabBarIcon: ({ focused }) => <Text style={{ fontSize: 24 }}>👤</Text>,
+          tabBarIcon: () => <Text style={{ fontSize: 24 }}>👤</Text>,
         }}
       />
       <Tab.Screen
@@ -215,7 +218,7 @@ const TabNavigatorComponent = () => {
         component={SpiritualStack}
         options={{
           tabBarLabel: t('quran'),
-          tabBarIcon: ({ focused }) => <Text style={{ fontSize: 24 }}>📖</Text>,
+          tabBarIcon: () => <Text style={{ fontSize: 24 }}>📖</Text>,
         }}
       />
       <Tab.Screen
@@ -223,7 +226,7 @@ const TabNavigatorComponent = () => {
         component={MoreScreen}
         options={{
           tabBarLabel: t('more'),
-          tabBarIcon: ({ focused }) => <Text style={{ fontSize: 24 }}>☰</Text>,
+          tabBarIcon: () => <Text style={{ fontSize: 24 }}>☰</Text>,
         }}
       />
     </Tab.Navigator>
